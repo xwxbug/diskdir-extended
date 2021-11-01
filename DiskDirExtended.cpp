@@ -26,20 +26,25 @@
 using namespace std;
 
 // for ReadHeader+ProcessFile as well as PackFiles
-char curPath[MAX_FULL_PATH_LEN];
-char curDestPath[MAX_FULL_PATH_LEN];
+char curPath[MAX_FULL_PATH_LEN] = { 0 };
+char curDestPath[MAX_FULL_PATH_LEN] = { 0 };
+char curFileName[MAX_FULL_PATH_LEN] = { 0 };
+unsigned long long curFileSize = 0;
+FILETIME curFileDate = { 0 };
 
-char curFileName[MAX_FULL_PATH_LEN];
-char mainSrcPath[MAX_FULL_PATH_LEN]; // first line of .lst file
+char mainSrcPath[MAX_FULL_PATH_LEN];		// first line of .lst file
+
 tProcessDataProc progressFunction;
 tProcessDataProcW progressFunctionw;
 tChangeVolProc changeVolFunction;
 tChangeVolProcW changeVolFunctionW;
-char todayStr[20]; // "%d.%d.%d\t%d:%d.%d", year, month, day, hour, minute, second
+
+char todayStr[20];							// "%d.%d.%d\t%d:%d.%d", year, month, day, hour, minute, second
 int basePathCnt = 0;
 HINSTANCE dllInstance;
-DirTree* sortedList = NULL; // global because of CAB archives
+DirTree* sortedList = NULL;					// global because of CAB archives
 FILE* fout; // file being created
+
 int ListZIP(const char* fileName);
 int ListRAR(const char* fileName);
 int ListACE(const char* fileName);
@@ -48,175 +53,207 @@ int ListCAB(const char* fileName);
 int ListISO(const char* fileName);
 int ListTAR(const char* fileName, int fType);
 int ListByWCX(const char* wcx_path, const char* fileName);
-bool firstLineRead; // if the first line from lst file was read (= basePath)
-bool notForTC; // used in ReadHeaderEx - do not remove "c:\" part of file name
+
+bool firstLineRead;							// if the first line from lst file was read (= basePath)
+bool notForTC;								// used in ReadHeaderEx - do not remove "c:\" part of file name
 
 LPWSTR utf8_to_unicode(char* sz_utf8_str)
 {
-	DWORD cbSize=MultiByteToWideChar(CP_UTF8,0,sz_utf8_str,-1,0,0);
-	LPWSTR lp_sz_unicode=(LPWSTR)malloc((cbSize+10)*4);
-	memset(lp_sz_unicode,0,(cbSize+10)*4);
-	MultiByteToWideChar(CP_UTF8,0,sz_utf8_str,-1,lp_sz_unicode,cbSize);
-	return lp_sz_unicode;
+    DWORD cbSize = MultiByteToWideChar(CP_UTF8, 0, sz_utf8_str, -1, 0, 0);
+    LPWSTR lp_sz_unicode = (LPWSTR)malloc((cbSize + 10) * 4);
+    memset(lp_sz_unicode, 0, (cbSize + 10) * 4);
+    MultiByteToWideChar(CP_UTF8, 0, sz_utf8_str, -1, lp_sz_unicode, cbSize);
+    return lp_sz_unicode;
 }
+
 LPSTR unicode_to_utf8(wchar_t* sz_unicode_str)
 {
-	DWORD cbSize=WideCharToMultiByte(CP_UTF8,0,sz_unicode_str,-1,0,0,0,0);
-	LPSTR lp_sz_utf8=(LPSTR)malloc(cbSize+10);
-	memset(lp_sz_utf8,0,cbSize+10);
-	WideCharToMultiByte(CP_UTF8,0,sz_unicode_str,-1,lp_sz_utf8,cbSize,0,0);
-	return lp_sz_utf8;
+    DWORD cbSize = WideCharToMultiByte(CP_UTF8, 0, sz_unicode_str, -1, 0, 0, 0, 0);
+    LPSTR lp_sz_utf8 = (LPSTR)malloc(cbSize + 10);
+    memset(lp_sz_utf8, 0, cbSize + 10);
+    WideCharToMultiByte(CP_UTF8, 0, sz_unicode_str, -1, lp_sz_utf8, cbSize, 0, 0);
+    return lp_sz_utf8;
 }
 
 LPSTR unicode_to_ansi(wchar_t* sz_unicode_str)
 {
-	DWORD cbSize=WideCharToMultiByte(CP_ACP,0,sz_unicode_str,-1,0,0,0,0);
-	LPSTR lp_sz_ansi=(LPSTR)malloc(cbSize+10);
-	memset(lp_sz_ansi,0,cbSize+10);
-	WideCharToMultiByte(CP_ACP,0,sz_unicode_str,-1,lp_sz_ansi,cbSize,0,0);
-	return lp_sz_ansi;
+    DWORD cbSize = WideCharToMultiByte(CP_ACP, 0, sz_unicode_str, -1, 0, 0, 0, 0);
+    LPSTR lp_sz_ansi = (LPSTR)malloc(cbSize + 10);
+    memset(lp_sz_ansi, 0, cbSize + 10);
+    WideCharToMultiByte(CP_ACP, 0, sz_unicode_str, -1, lp_sz_ansi, cbSize, 0, 0);
+    return lp_sz_ansi;
 }
 
-HANDLE __stdcall OpenArchive (tOpenArchiveData *archiveData)
+HANDLE __stdcall OpenArchive(tOpenArchiveData* archiveData)
 {
-	HANDLE f;
+    HANDLE f;
 
-	switch(archiveData->OpenMode)
-	{
-		case PK_OM_LIST:
-		case PK_OM_EXTRACT:
-			f = fopen(archiveData->ArcName, "rt");
-			if(f == NULL)
-			{
-				archiveData->OpenResult = E_EOPEN;
-				return 0;
-			}
-			curPath[0] = '\0';
-			mainSrcPath[0] = '\0';
-			firstLineRead = false;
-			notForTC = false;
-			settings.readConfig();
-			return f;
-		break;
-		default:
-			archiveData->OpenResult = E_NOT_SUPPORTED;
-			return 0;
-	}
+    switch (archiveData->OpenMode)
+    {
+        case PK_OM_LIST:
+        case PK_OM_EXTRACT: {
+            f = fopen(archiveData->ArcName, "rt");
+            if (f == NULL)
+            {
+                archiveData->OpenResult = E_EOPEN;
+                return 0;
+            }
+            curPath[0] = '\0';
+            mainSrcPath[0] = '\0';
+            firstLineRead = false;
+            notForTC = false;
+            settings.readConfig();
+            return f;
+            break;
+        }
+        default: {
+            archiveData->OpenResult = E_NOT_SUPPORTED;
+            return 0;
+        }
+    }
 }
 
-HANDLE __stdcall OpenArchiveW (tOpenArchiveDataW *archiveData)
+HANDLE __stdcall OpenArchiveW(tOpenArchiveDataW* archiveData)
 {
-	HANDLE f;
+    HANDLE f;
 
-	switch(archiveData->OpenMode)
-	{
-	case PK_OM_LIST:
-	case PK_OM_EXTRACT:
-		f = _wfopen(archiveData->ArcName, L"rt");
-		if(f == NULL)
-		{
-			archiveData->OpenResult = E_EOPEN;
-			return 0;
-		}
-		curPath[0] = '\0';
-		mainSrcPath[0] = '\0';
-		firstLineRead = false;
-		notForTC = false;
-		settings.readConfig();
-		return f;
-		break;
-	default:
-		archiveData->OpenResult = E_NOT_SUPPORTED;
-		return 0;
-	}
+    switch (archiveData->OpenMode)
+    {
+        case PK_OM_LIST:
+        case PK_OM_EXTRACT: {
+            f = _wfopen(archiveData->ArcName, L"rt");
+            if (f == NULL)
+            {
+                archiveData->OpenResult = E_EOPEN;
+                return 0;
+            }
+            curPath[0] = '\0';
+            mainSrcPath[0] = '\0';
+            firstLineRead = false;
+            notForTC = false;
+            settings.readConfig();
+            return f;
+            break;
+        }
+        default: {
+            archiveData->OpenResult = E_NOT_SUPPORTED;
+            return 0;
+        }
+    }
 }
 
 
-int __stdcall ReadHeader (HANDLE handle, tHeaderData *headerData)
+int __stdcall ReadHeader(HANDLE handle, tHeaderData* headerData)
 {
-	char str[MAX_FULL_PATH_LEN];
-	char *retval, *lom;
+    char str[MAX_FULL_PATH_LEN];
+    char* retval, * lom;
 
 again:
-	retval = fgets(str, MAX_FULL_PATH_LEN, (FILE*)handle);
-	lom = strrchr(str, '\\');
-	while(retval != NULL && ((str[0] == '\n' || str[0] == '\0') || (!firstLineRead && strchr(str, '\t') == NULL && lom != NULL && *(lom+1) <= '\n')))
-	{
-		if (!(str[0] == '\n' || str[0] == '\0')) {
-			strncpy(mainSrcPath, str, MAX_FULL_PATH_LEN); mainSrcPath[MAX_FULL_PATH_LEN - 1] = '\0';
-			if(mainSrcPath[strlen(mainSrcPath) - 1] == '\n')
-				mainSrcPath[strlen(mainSrcPath) - 1] = '\0';
-			if(mainSrcPath[0] != '\0' && mainSrcPath[strlen(mainSrcPath) - 1] != '\\')
-				strcat(mainSrcPath, "\\");
-			firstLineRead = true;
-		}
-		retval = fgets(str, MAX_FULL_PATH_LEN, (FILE*)handle);
-		lom = strrchr(str, '\\');
-	}
+    retval = fgets(str, MAX_FULL_PATH_LEN, (FILE*)handle);
+    lom = strrchr(str, '\\');
+    while (retval != NULL && ((str[0] == '\n' || str[0] == '\0') || (!firstLineRead && strchr(str, '\t') == NULL && lom != NULL && *(lom + 1) <= '\n')))
+    {
+        if (!(str[0] == '\n' || str[0] == '\0')) {
+            strncpy(mainSrcPath, str, MAX_FULL_PATH_LEN); mainSrcPath[MAX_FULL_PATH_LEN - 1] = '\0';
+            if (mainSrcPath[strlen(mainSrcPath) - 1] == '\n')
+                mainSrcPath[strlen(mainSrcPath) - 1] = '\0';
+            if (mainSrcPath[0] != '\0' && mainSrcPath[strlen(mainSrcPath) - 1] != '\\')
+                strcat(mainSrcPath, "\\");
+            firstLineRead = true;
+        }
+        retval = fgets(str, MAX_FULL_PATH_LEN, (FILE*)handle);
+        lom = strrchr(str, '\\');
+    }
 
-	if(retval != NULL)
-	{
-		firstLineRead = true;
-		int i, cnt, year, month, day, hour, minute, second;
+    if (retval != NULL)
+    {
+        firstLineRead = true;
+        int i, cnt, year, month, day, hour, minute, second;
 
-		i = (int)strchr(str, '\t') - (int)str;
-		// fix for nonstandard lst files (no size and date)
-		if (i < 0) {i = strlen(str); if (i > 0 && str[i - 1] == '\n') i--;}
+        i = (int)strchr(str, '\t') - (int)str;
+        // fix for nonstandard lst files (no size and date)
+        if (i < 0) { i = strlen(str); if (i > 0 && str[i - 1] == '\n') i--; }
 
-		// if not directory or separator
-		// or it contains full path
-		if(i != 0 && str[i - 1] != '\\' && !(str[1] == ':' && str[2] == '\\')) 
-		{
-			// prepend current directory
-			strcpy_s(headerData->FileName, MAX_FILE_NAME_LEN, curPath);
-			strncat_s(headerData->FileName, MAX_FILE_NAME_LEN, str, i);
-			headerData->FileName[min(strlen(curPath) + i, MAX_FILE_NAME_LEN - 1)] = '\0';
-		}
-		else
-		{
-			strncpy_s(headerData->FileName, MAX_FILE_NAME_LEN, str, i);
-			headerData->FileName[min(i, MAX_FILE_NAME_LEN - 1)] = '\0';
-		}
-		headerData->UnpSize = 0;
-		year = month = day = hour = minute = second = 0;
-		cnt = sscanf(str + i, "%d\t%d.%d.%d\t%d:%d.%d", &(headerData->UnpSize),
-			&year, &month, &day,
-			&hour, &minute, &second);
-		headerData->FileTime = (cnt < 4) ? -1 :
-			((year - 1980) << 25) | (month << 21) | (day << 16) |
-			(hour << 11) | (minute << 5) | (second/2);
+        // if not directory or separator
+        // or it contains full path
+        if (i != 0 && str[i - 1] != '\\' && !(str[1] == ':' && str[2] == '\\'))
+        {
+            // prepend current directory
+            strcpy_s(headerData->FileName, MAX_FILE_NAME_LEN, curPath);
+            strncat_s(headerData->FileName, MAX_FILE_NAME_LEN, str, i);
+            headerData->FileName[min(strlen(curPath) + i, MAX_FILE_NAME_LEN - 1)] = '\0';
+        }
+        else
+        {
+            strncpy_s(headerData->FileName, MAX_FILE_NAME_LEN, str, i);
+            headerData->FileName[min(i, MAX_FILE_NAME_LEN - 1)] = '\0';
+        }
+        headerData->UnpSize = 0;
+        year = month = day = hour = minute = second = 0;
+        cnt = sscanf(str + i, "%d\t%d.%d.%d\t%d:%d.%d", &(headerData->UnpSize),
+            &year, &month, &day,
+            &hour, &minute, &second);
+        headerData->FileTime = (cnt < 4) ? -1 :
+            ((year - 1980) << 25) | (month << 21) | (day << 16) |
+            (hour << 11) | (minute << 5) | (second / 2);
 
-		if (notForTC) if (settings.getListColumns() < cnt) settings.setListColumns(cnt);
+        if (notForTC)
+        {
+            if (settings.getListColumns() < cnt)
+                settings.setListColumns(cnt);
+        }
 
-		if(i == 0 || str[i - 1] == '\\')
-		{
-			strcpy(curPath, headerData->FileName);
-			if(i == 0) goto again; // separator
-			// this way the packed file size will be displayed
-			if(headerData->UnpSize == 0) headerData->FileAttr = 16;
-		}
-		else headerData->FileAttr = 0;
+        if (i == 0 || str[i - 1] == '\\')
+        {
+            strcpy(curPath, headerData->FileName);
+            // separator
+            if (i == 0)
+                goto again;
+            // this way the packed file size will be displayed
+            if (headerData->UnpSize == 0)
+                headerData->FileAttr = 16;
+        }
+        else
+        {
+            headerData->FileAttr = 0;
+        }
 
-		headerData->CmtBuf = NULL;
-		headerData->CmtBufSize = 0;
-		headerData->CmtSize = 0;
-		headerData->CmtState = 0;
-		headerData->FileCRC = 0;
-		headerData->HostOS = 0;
+        headerData->CmtBuf = NULL;
+        headerData->CmtBufSize = 0;
+        headerData->CmtSize = 0;
+        headerData->CmtState = 0;
+        headerData->FileCRC = 0;
+        headerData->HostOS = 0;
 
-		strcpy(curFileName, headerData->FileName);
-		if (headerData->FileName[1] == ':' && 
-			headerData->FileName[2] == '\\')
-		{
-			if (headerData->FileName[3] == '\0') goto again; // skip c:\, x:\, etc.
-			// do not supply c:\ part (TC does not handle it properly)
-			for (i = 3; headerData->FileName[i] != '\0'; i++) {
-				headerData->FileName[i - 3] = headerData->FileName[i];
-			}
-			headerData->FileName[i - 3] = '\0';
-		}
-	}
-	return retval == NULL ? E_END_ARCHIVE : 0;
+        strcpy(curFileName, headerData->FileName);
+        curFileSize = headerData->UnpSize;
+
+		SYSTEMTIME st_local={0};
+		SYSTEMTIME st = { 0 };
+		st_local.wYear = year;
+		st_local.wMonth = month;
+		st_local.wDay = day;
+		st_local.wHour = hour;
+		st_local.wMinute = minute;
+		st_local.wSecond = second;
+		TzSpecificLocalTimeToSystemTime(NULL,&st_local,&st);
+		SystemTimeToFileTime(&st, &curFileDate);
+
+
+        if (headerData->FileName[1] == ':' &&
+            headerData->FileName[2] == '\\')
+        {
+            // skip c:\, x:\, etc.
+            if (headerData->FileName[3] == '\0')
+                goto again;
+            // do not supply c:\ part (TC does not handle it properly)
+            for (i = 3; headerData->FileName[i] != '\0'; i++) {
+                headerData->FileName[i - 3] = headerData->FileName[i];
+            }
+            headerData->FileName[i - 3] = '\0';
+        }
+    }
+    return retval == NULL ? E_END_ARCHIVE : 0;
 }
 
 int __stdcall ReadHeaderEx (HANDLE handle, tHeaderDataEx *headerData)
@@ -282,122 +319,6 @@ again:
 			strcpy(curPath, headerData->FileName);
 			if(i == 0) goto again; // separator
 			// this way the packed file size will be displayed
-			if(fSize == 0) headerData->FileAttr = 16;
-		}
-		else headerData->FileAttr = 0;
-
-		headerData->UnpSize = (int) fSize;
-		headerData->UnpSizeHigh = (int) _rotr64(fSize, 32);
-		headerData->CmtBuf = NULL;
-		headerData->CmtBufSize = 0;
-		headerData->CmtSize = 0;
-		headerData->CmtState = 0;
-		headerData->FileCRC = 0;
-		headerData->HostOS = 0;
-		memset(headerData->Reserved, 0, 1024);
-
-		strcpy(curFileName, headerData->FileName);
-		if (headerData->FileName[1] == ':' && 
-			headerData->FileName[2] == '\\')
-		{
-			if (headerData->FileName[3] == '\0') goto again; // skip c:\, x:\, etc.
-			if (!notForTC) {
-				// do not supply c:\ part (TC does not handle it properly)
-				for (i = 3; headerData->FileName[i] != '\0'; i++) {
-					headerData->FileName[i - 3] = headerData->FileName[i];
-				}
-				headerData->FileName[i - 3] = '\0';
-			}
-		}
-	}
-	return retval == NULL ? E_END_ARCHIVE : 0;
-}
-
-int __stdcall ReadHeaderExW (HANDLE handle, tHeaderDataExW *headerData)
-{
-	char str[MAX_FULL_PATH_LEN];
-	char *retval, *lom;
-	unsigned __int64 fSize;
-
-again:
-	retval = fgets(str, MAX_FULL_PATH_LEN, (FILE*)handle);
-	lom = strrchr(str, '\\');
-	while(retval != NULL && ((str[0] == '\n' || str[0] == '\0') || (!firstLineRead && strchr(str, '\t') == NULL && lom != NULL && *(lom+1) <= '\n')))
-	{
-		if (!(str[0] == '\n' || str[0] == '\0')) {
-			strncpy(mainSrcPath, str, MAX_FULL_PATH_LEN); mainSrcPath[MAX_FULL_PATH_LEN - 1] = '\0';
-			if(mainSrcPath[strlen(mainSrcPath) - 1] == '\n')
-				mainSrcPath[strlen(mainSrcPath) - 1] = '\0';
-			if(mainSrcPath[0] != '\0' && mainSrcPath[strlen(mainSrcPath) - 1] != '\\')
-				strcat(mainSrcPath, "\\");
-			firstLineRead = true;
-		}
-		retval = fgets(str, MAX_FULL_PATH_LEN, (FILE*)handle);
-		lom = strrchr(str, '\\');
-	}
-
-	if(retval != NULL)
-	{
-		firstLineRead = true;
-		int i, cnt, year, month, day, hour, minute, second;
-
-		i = (int)strchr(str, '\t') - (int)str;
-		// fix for nonstandard lst files (no size and date)
-		if (i < 0)
-		{
-			i = strlen(str);
-			if (i > 0 && str[i - 1] == '\n')
-				i--;
-		}
-
-		// if not directory or separator
-		// or it contains full path
-		if(i != 0 && str[i - 1] != '\\' && !(str[1] == ':' && str[2] == '\\')) 
-		{
-			// prepend current directory
-			LPWSTR lp_sz_unicode_current_path=utf8_to_unicode(curPath);
-			wcscpy_s(headerData->FileName, MAX_FILE_NAME_LEN_EX, lp_sz_unicode_current_path);
-
-			char sz_temp_utf_buff[MAX_FILE_NAME_LEN_EX]={0};
-			strncpy_s(sz_temp_utf_buff,MAX_FILE_NAME_LEN_EX,str,i);
-			LPWSTR lp_sz_unicode_current_file=utf8_to_unicode(sz_temp_utf_buff);
-
-			wcsncat_s(headerData->FileName, MAX_FILE_NAME_LEN_EX, lp_sz_unicode_current_file, wcslen(lp_sz_unicode_current_file));
-			headerData->FileName[min(wcslen(lp_sz_unicode_current_path) + wcslen(lp_sz_unicode_current_file), MAX_FILE_NAME_LEN_EX - 1)] = '\0';
-
-			free(lp_sz_unicode_current_path);
-			free(lp_sz_unicode_current_file);
-		}
-		else
-		{
-			char sz_temp_utf_buff[MAX_FILE_NAME_LEN_EX]={0};
-			strncpy_s(sz_temp_utf_buff,MAX_FILE_NAME_LEN_EX,str,i);
-			LPWSTR lp_sz_unicode_current_file=utf8_to_unicode(sz_temp_utf_buff);
-
-			wcsncpy_s(headerData->FileName, MAX_FILE_NAME_LEN_EX, lp_sz_unicode_current_file, wcslen(lp_sz_unicode_current_file));
-			headerData->FileName[min(wcslen(lp_sz_unicode_current_file), MAX_FILE_NAME_LEN_EX - 1)] = '\0';
-			free(lp_sz_unicode_current_file);
-		}
-		headerData->UnpSize = 0;
-		headerData->UnpSizeHigh = 0;
-		fSize = year = month = day = hour = minute = second = 0;
-		cnt = sscanf(str + i, "%llu\t%d.%d.%d\t%d:%d.%d", &fSize,
-			&year, &month, &day,
-			&hour, &minute, &second);
-		headerData->FileTime = ((cnt < 4 && !notForTC) || (notForTC && cnt < 2)) ? -1 :
-			((year - 1980) << 25) | (month << 21) | (day << 16) |
-			(hour << 11) | (minute << 5) | (second/2);
-
-		if (notForTC) if (settings.getListColumns() < cnt + 1) settings.setListColumns(cnt + 1);
-
-		if(i == 0 || str[i - 1] == '\\')
-		{
-			char* lp_sz_utf8_current_path=unicode_to_utf8(headerData->FileName);
-			strcpy(curPath,lp_sz_utf8_current_path);
-			free(lp_sz_utf8_current_path);
-			if(i == 0)
-				goto again; // separator
-			// this way the packed file size will be displayed
 			if(fSize == 0)
 				headerData->FileAttr = 16;
 		}
@@ -413,9 +334,20 @@ again:
 		headerData->HostOS = 0;
 		memset(headerData->Reserved, 0, 1024);
 
-		char* lp_sz_utf8_current_file_name=unicode_to_utf8(headerData->FileName);
-		strcpy(curFileName, lp_sz_utf8_current_file_name);
-		free(lp_sz_utf8_current_file_name);
+		strcpy(curFileName, headerData->FileName);
+        curFileSize = fSize;
+
+		SYSTEMTIME st_local={0};
+		SYSTEMTIME st = { 0 };
+		st_local.wYear = year;
+		st_local.wMonth = month;
+		st_local.wDay = day;
+		st_local.wHour = hour;
+		st_local.wMinute = minute;
+		st_local.wSecond = second;
+		TzSpecificLocalTimeToSystemTime(NULL,&st_local,&st);
+		SystemTimeToFileTime(&st, &curFileDate);
+
 		if (headerData->FileName[1] == ':' && 
 			headerData->FileName[2] == '\\')
 		{
@@ -432,122 +364,355 @@ again:
 	return retval == NULL ? E_END_ARCHIVE : 0;
 }
 
-int __stdcall ProcessFile (HANDLE handle, int operation, char *destPath, char *destName)
+int __stdcall ReadHeaderExW(HANDLE handle, tHeaderDataExW* headerData)
 {
-	static char wholeNameSrc[MAX_FULL_PATH_LEN];
-	static char wholeNameDest[MAX_FULL_PATH_LEN];
-	static char buf[MAX_FULL_PATH_LEN];
-	FILE *fin, *fout;
-	int i;
+    char str[MAX_FULL_PATH_LEN];
+    char* retval, * lom;
+    unsigned __int64 fSize;
 
-	switch(operation)
-	{
-		case PK_SKIP:
-		case PK_TEST:
-			return 0;
-		case PK_EXTRACT:
-			// copy mainSrcPath + curPath to destPath + destName
-			strcpy(wholeNameSrc, mainSrcPath);
-			strcat(wholeNameSrc, curFileName);
-			if(destPath != NULL) strcpy(wholeNameDest, destPath);
-			else wholeNameDest[0] = '\0';
-			strcat(wholeNameDest, destName);
-			fin = fopen(wholeNameSrc, "rb");
-			while(fin == NULL)
-			{
-				if(changeVolFunction(wholeNameSrc, PK_VOL_ASK) == 0) return 0;
-				fin = fopen(wholeNameSrc, "rb");
-			}
+again:
+    retval = fgets(str, MAX_FULL_PATH_LEN, (FILE*)handle);
+    lom = strrchr(str, '\\');
+    while (retval != NULL && ((str[0] == '\n' || str[0] == '\0') || (!firstLineRead && strchr(str, '\t') == NULL && lom != NULL && *(lom + 1) <= '\n')))
+    {
+        if (!(str[0] == '\n' || str[0] == '\0')) {
+            strncpy(mainSrcPath, str, MAX_FULL_PATH_LEN); mainSrcPath[MAX_FULL_PATH_LEN - 1] = '\0';
+            if (mainSrcPath[strlen(mainSrcPath) - 1] == '\n')
+                mainSrcPath[strlen(mainSrcPath) - 1] = '\0';
+            if (mainSrcPath[0] != '\0' && mainSrcPath[strlen(mainSrcPath) - 1] != '\\')
+                strcat(mainSrcPath, "\\");
+            firstLineRead = true;
+        }
+        retval = fgets(str, MAX_FULL_PATH_LEN, (FILE*)handle);
+        lom = strrchr(str, '\\');
+    }
 
-			fout = fopen(wholeNameDest, "wb");
-			if(fout == NULL)
-			{
-				fclose(fin);
-				return E_ECREATE;
-			}
-			i = fread(buf, 1, MAX_FULL_PATH_LEN, fin);
-			while(i > 0)
-			{
-				fwrite(buf, i, 1, fout);
-				if (progressFunction(wholeNameSrc, i) == 0) {
-					fclose(fin);
-					fclose(fout);
-					unlink(wholeNameDest);
-					return E_EABORTED;
-				}
-				i = fread(buf, 1, MAX_FULL_PATH_LEN, fin);
-			}
-			fclose(fin);
-			fclose(fout);
+    if (retval != NULL)
+    {
+        firstLineRead = true;
+        int i, cnt, year, month, day, hour, minute, second;
 
-		return 0;
-		default:
-			return E_NOT_SUPPORTED;
-	}
-	return E_END_ARCHIVE;
+        i = (int)strchr(str, '\t') - (int)str;
+        // fix for nonstandard lst files (no size and date)
+        if (i < 0)
+        {
+            i = strlen(str);
+            if (i > 0 && str[i - 1] == '\n')
+                i--;
+        }
+
+        // if not directory or separator
+        // or it contains full path
+        if (i != 0 && str[i - 1] != '\\' && !(str[1] == ':' && str[2] == '\\'))
+        {
+            // prepend current directory
+            LPWSTR lp_sz_unicode_current_path = utf8_to_unicode(curPath);
+            wcscpy_s(headerData->FileName, MAX_FILE_NAME_LEN_EX, lp_sz_unicode_current_path);
+
+            char sz_temp_utf_buff[MAX_FILE_NAME_LEN_EX] = { 0 };
+            strncpy_s(sz_temp_utf_buff, MAX_FILE_NAME_LEN_EX, str, i);
+            LPWSTR lp_sz_unicode_current_file = utf8_to_unicode(sz_temp_utf_buff);
+
+            wcsncat_s(headerData->FileName, MAX_FILE_NAME_LEN_EX, lp_sz_unicode_current_file, wcslen(lp_sz_unicode_current_file));
+            headerData->FileName[min(wcslen(lp_sz_unicode_current_path) + wcslen(lp_sz_unicode_current_file), MAX_FILE_NAME_LEN_EX - 1)] = '\0';
+
+            free(lp_sz_unicode_current_path);
+            free(lp_sz_unicode_current_file);
+        }
+        else
+        {
+            char sz_temp_utf_buff[MAX_FILE_NAME_LEN_EX] = { 0 };
+            strncpy_s(sz_temp_utf_buff, MAX_FILE_NAME_LEN_EX, str, i);
+            LPWSTR lp_sz_unicode_current_file = utf8_to_unicode(sz_temp_utf_buff);
+
+            wcsncpy_s(headerData->FileName, MAX_FILE_NAME_LEN_EX, lp_sz_unicode_current_file, wcslen(lp_sz_unicode_current_file));
+            headerData->FileName[min(wcslen(lp_sz_unicode_current_file), MAX_FILE_NAME_LEN_EX - 1)] = '\0';
+            free(lp_sz_unicode_current_file);
+        }
+        headerData->UnpSize = 0;
+        headerData->UnpSizeHigh = 0;
+        fSize = year = month = day = hour = minute = second = 0;
+        cnt = sscanf(str + i, "%llu\t%d.%d.%d\t%d:%d.%d", &fSize,
+            &year, &month, &day,
+            &hour, &minute, &second);
+        headerData->FileTime = ((cnt < 4 && !notForTC) || (notForTC && cnt < 2)) ? -1 :
+            ((year - 1980) << 25) | (month << 21) | (day << 16) |
+            (hour << 11) | (minute << 5) | (second / 2);
+
+        if (notForTC) {
+            if (settings.getListColumns() < cnt + 1)
+                settings.setListColumns(cnt + 1);
+        }
+        if (i == 0 || str[i - 1] == '\\')
+        {
+            char* lp_sz_utf8_current_path = unicode_to_utf8(headerData->FileName);
+            strcpy(curPath, lp_sz_utf8_current_path);
+            free(lp_sz_utf8_current_path);
+            if (i == 0)
+                goto again; // separator
+            // this way the packed file size will be displayed
+            if (fSize == 0)
+                headerData->FileAttr = 16;
+        }
+        else headerData->FileAttr = 0;
+
+        headerData->UnpSize = (int)fSize;
+        headerData->UnpSizeHigh = (int)_rotr64(fSize, 32);
+        headerData->CmtBuf = NULL;
+        headerData->CmtBufSize = 0;
+        headerData->CmtSize = 0;
+        headerData->CmtState = 0;
+        headerData->FileCRC = 0;
+        headerData->HostOS = 0;
+        memset(headerData->Reserved, 0, 1024);
+
+        char* lp_sz_utf8_current_file_name = unicode_to_utf8(headerData->FileName);
+        strcpy(curFileName, lp_sz_utf8_current_file_name);
+        free(lp_sz_utf8_current_file_name);
+        curFileSize = fSize;
+
+		SYSTEMTIME st_local={0};
+		SYSTEMTIME st = { 0 };
+		st_local.wYear = year;
+		st_local.wMonth = month;
+		st_local.wDay = day;
+		st_local.wHour = hour;
+		st_local.wMinute = minute;
+		st_local.wSecond = second;
+		TzSpecificLocalTimeToSystemTime(NULL,&st_local,&st);
+		SystemTimeToFileTime(&st, &curFileDate);
+
+        if (headerData->FileName[1] == ':' &&
+            headerData->FileName[2] == '\\')
+        {
+            if (headerData->FileName[3] == '\0') goto again; // skip c:\, x:\, etc.
+            if (!notForTC) {
+                // do not supply c:\ part (TC does not handle it properly)
+                for (i = 3; headerData->FileName[i] != '\0'; i++) {
+                    headerData->FileName[i - 3] = headerData->FileName[i];
+                }
+                headerData->FileName[i - 3] = '\0';
+            }
+        }
+    }
+    return retval == NULL ? E_END_ARCHIVE : 0;
 }
 
-int __stdcall ProcessFileW (HANDLE handle, int operation, wchar_t *destPath, wchar_t *destName)
+
+BOOL WINAPI FileCreateBigFileA(LPCSTR szFilePath, DWORD64 iFileSize, FILETIME nFileDate)
 {
-	static wchar_t wholeNameSrc[MAX_FULL_PATH_LEN];
-	static wchar_t wholeNameDest[MAX_FULL_PATH_LEN];
-	static wchar_t buf[MAX_FULL_PATH_LEN];
-	FILE *fin, *fout;
-	int i;
+    LARGE_INTEGER L = {}, H = {};
+    L.QuadPart = 0;
+    H.QuadPart = iFileSize;
+    BOOL b_result = FALSE;
+    HANDLE hFile = INVALID_HANDLE_VALUE;
+    if (!szFilePath)
+        return FALSE;
+    if (GetFileAttributesA(szFilePath) != INVALID_FILE_ATTRIBUTES)
+        return FALSE;
 
-	switch(operation)
-	{
-	case PK_SKIP:
-	case PK_TEST:
-		return 0;
-	case PK_EXTRACT:
+    hFile = CreateFileA(szFilePath, GENERIC_READ | GENERIC_WRITE | GENERIC_ALL, 0, NULL, CREATE_NEW, FILE_ATTRIBUTE_NORMAL, NULL);
+    if (hFile != INVALID_HANDLE_VALUE)
+    {
+        if (SetFilePointerEx(hFile, H, &L, FILE_BEGIN))
+        {
+            if (SetEndOfFile(hFile))
+                b_result = TRUE;
+        }
+		SetFileTime(hFile, &nFileDate, &nFileDate, &nFileDate);
+    }
+
+    if (hFile != INVALID_HANDLE_VALUE)
+        CloseHandle(hFile);
+
+    return b_result;
+}
+
+BOOL WINAPI FileCreateBigFileW(LPCWSTR szFilePath, DWORD64 iFileSize , FILETIME nFileDate)
+{
+    LARGE_INTEGER L = {}, H = {};
+    L.QuadPart = 0;
+    H.QuadPart = iFileSize;
+    BOOL b_result = FALSE;
+    HANDLE hFile = INVALID_HANDLE_VALUE;
+    if (!szFilePath)
+        return FALSE;
+    if (GetFileAttributesW(szFilePath) != INVALID_FILE_ATTRIBUTES)
+        return FALSE;
+
+    hFile = CreateFileW(szFilePath, GENERIC_READ | GENERIC_WRITE | GENERIC_ALL, 0, NULL, CREATE_NEW, FILE_ATTRIBUTE_NORMAL, NULL);
+
+    if (hFile != INVALID_HANDLE_VALUE)
+    {
+        if (SetFilePointerEx(hFile, H, &L, FILE_BEGIN))
+        {
+            if (SetEndOfFile(hFile))
+                b_result = TRUE;
+        }
+		SetFileTime(hFile, &nFileDate, &nFileDate, &nFileDate);
+    }
+
+    if (hFile != INVALID_HANDLE_VALUE)
+        CloseHandle(hFile);
+
+    return b_result;
+}
+
+int __stdcall ProcessFile(HANDLE handle, int operation, char* destPath, char* destName)
+{
+    static char wholeNameSrc[MAX_FULL_PATH_LEN];
+    static char wholeNameDest[MAX_FULL_PATH_LEN];
+    static char buf[MAX_FULL_PATH_LEN];
+    FILE* fin, * fout;
+    int i;
+
+    switch (operation)
+    {
+        case PK_SKIP:
+        case PK_TEST:
+            return 0;
+        case PK_EXTRACT: 
 		{
-			// copy mainSrcPath + curPath to destPath + destName
-			wchar_t* lp_sz_unicode_main_src_path=utf8_to_unicode(mainSrcPath);
-			wchar_t* lp_sz_unicode_cur_file_name=utf8_to_unicode(curFileName);
-			wcscpy(wholeNameSrc, lp_sz_unicode_main_src_path);
-			wcscat(wholeNameSrc, lp_sz_unicode_cur_file_name);
-			free(lp_sz_unicode_main_src_path);
-			free(lp_sz_unicode_cur_file_name);
-			if(destPath != NULL)
-				wcscpy(wholeNameDest, destPath);
-			else wholeNameDest[0] = '\0';
-				wcscat(wholeNameDest, destName);
-			fin = _wfopen(wholeNameSrc, L"rb");
-			while(fin == NULL)
-			{
-				if(changeVolFunctionW(wholeNameSrc, PK_VOL_ASK) == 0)
-					return 0;
-				fin = _wfopen(wholeNameSrc, L"rb");
-			}
+            // copy mainSrcPath + curPath to destPath + destName
+            strcpy(wholeNameSrc, mainSrcPath);
+            strcat(wholeNameSrc, curFileName);
+            if (destPath != NULL)
+                strcpy(wholeNameDest, destPath);
+            else
+                wholeNameDest[0] = '\0';
+            strcat(wholeNameDest, destName);
+            fin = fopen(wholeNameSrc, "rb");
+            if (fin == NULL)
+            {
+                if (settings.getExtractDummyFileOnSourceNotExist())
+                {
+                    if (GetFileAttributesA(wholeNameDest) != INVALID_FILE_ATTRIBUTES)
+                        return E_ECREATE;
 
-			fout = _wfopen(wholeNameDest, L"wb");
-			if(fout == NULL)
-			{
-				fclose(fin);
-				return E_ECREATE;
-			}
-			i = fread(buf, 1, MAX_FULL_PATH_LEN, fin);
-			while(i > 0)
-			{
-				fwrite(buf, i, 1, fout);
-				if (progressFunctionw(wholeNameSrc, i) == 0) {
-					fclose(fin);
-					fclose(fout);
-					_wunlink(wholeNameDest);
-					return E_EABORTED;
-				}
-				i = fread(buf, 1, MAX_FULL_PATH_LEN, fin);
-			}
-			fclose(fin);
-			fclose(fout);
+                    if (FileCreateBigFileA(wholeNameDest, curFileSize, curFileDate))
+                    {
+                        return 0;
+                    }
+                    else
+                    {
+                        return E_ECREATE;
+                    }
+                }
+            }
+            while (fin == NULL)
+            {
+                if (changeVolFunction(wholeNameSrc, PK_VOL_ASK) == 0)
+                    return 0;
+                fin = fopen(wholeNameSrc, "rb");
+            }
 
-			return 0;
-		}
-	default:
-		return E_NOT_SUPPORTED;
-	}
-	return E_END_ARCHIVE;
+            fout = fopen(wholeNameDest, "wb");
+            if (fout == NULL)
+            {
+                fclose(fin);
+                return E_ECREATE;
+            }
+            i = fread(buf, 1, MAX_FULL_PATH_LEN, fin);
+            while (i > 0)
+            {
+                fwrite(buf, i, 1, fout);
+                if (progressFunction(wholeNameSrc, i) == 0) {
+                    fclose(fin);
+                    fclose(fout);
+                    _unlink(wholeNameDest);
+                    return E_EABORTED;
+                }
+                i = fread(buf, 1, MAX_FULL_PATH_LEN, fin);
+            }
+            fclose(fin);
+            fclose(fout);
+
+            return 0;
+        }
+        default:
+            return E_NOT_SUPPORTED;
+    }
+    return E_END_ARCHIVE;
+}
+
+int __stdcall ProcessFileW(HANDLE handle, int operation, wchar_t* destPath, wchar_t* destName)
+{
+    static wchar_t wholeNameSrc[MAX_FULL_PATH_LEN];
+    static wchar_t wholeNameDest[MAX_FULL_PATH_LEN];
+    static wchar_t buf[MAX_FULL_PATH_LEN];
+    FILE* fin, * fout;
+    int i;
+
+    switch (operation)
+    {
+        case PK_SKIP:
+        case PK_TEST:
+            return 0;
+        case PK_EXTRACT:
+        {
+            // copy mainSrcPath + curPath to destPath + destName
+            wchar_t* lp_sz_unicode_main_src_path = utf8_to_unicode(mainSrcPath);
+            wchar_t* lp_sz_unicode_cur_file_name = utf8_to_unicode(curFileName);
+            wcscpy(wholeNameSrc, lp_sz_unicode_main_src_path);
+            wcscat(wholeNameSrc, lp_sz_unicode_cur_file_name);
+            free(lp_sz_unicode_main_src_path);
+            free(lp_sz_unicode_cur_file_name);
+            if (destPath != NULL)
+                wcscpy(wholeNameDest, destPath);
+            else wholeNameDest[0] = '\0';
+            wcscat(wholeNameDest, destName);
+            fin = _wfopen(wholeNameSrc, L"rb");
+            if (fin == NULL)
+            {
+                if (settings.getExtractDummyFileOnSourceNotExist())
+                {
+                    if (GetFileAttributesW(wholeNameDest) != INVALID_FILE_ATTRIBUTES)
+                        return E_ECREATE;
+
+                    if (FileCreateBigFileW(wholeNameDest, curFileSize, curFileDate))
+                    {
+                        return 0;
+                    }
+                    else
+                    {
+                        return E_ECREATE;
+                    }
+                }
+            }
+            while (fin == NULL)
+            {
+                if (changeVolFunctionW(wholeNameSrc, PK_VOL_ASK) == 0)
+                    return 0;
+                fin = _wfopen(wholeNameSrc, L"rb");
+            }
+
+            fout = _wfopen(wholeNameDest, L"wb");
+            if (fout == NULL)
+            {
+                fclose(fin);
+                return E_ECREATE;
+            }
+            i = fread(buf, 1, MAX_FULL_PATH_LEN, fin);
+            while (i > 0)
+            {
+                fwrite(buf, i, 1, fout);
+                if (progressFunctionw(wholeNameSrc, i) == 0) {
+                    fclose(fin);
+                    fclose(fout);
+                    _wunlink(wholeNameDest);
+                    return E_EABORTED;
+                }
+                i = fread(buf, 1, MAX_FULL_PATH_LEN, fin);
+            }
+            fclose(fin);
+            fclose(fout);
+
+            return 0;
+        }
+        default:
+            return E_NOT_SUPPORTED;
+    }
+    return E_END_ARCHIVE;
 }
 
 int __stdcall CloseArchive (HANDLE handle)
@@ -587,7 +752,8 @@ int __stdcall GetPackerCaps()
   overwrites mainSrcPath with the one from file
 */
 void FillSortedListFromFile(DirTree **sortedList, FILE* fin) {
-	if (*sortedList != NULL) delete *sortedList;
+	if (*sortedList != NULL)
+		delete *sortedList;
 	*sortedList = new DirTree();
 
 	curPath[0] = '\0';
@@ -805,8 +971,8 @@ int DetermineFileType(const char *fName)
 	int fType = DetermineFileTypeFromName(fName);
 	// directory added by F7 does not exist
 	if (fType == FILE_TYPE_REGULAR && settings.getTryCanYouHandleThisFile() && DetermineWcxHandleableFromName(fName)) {
-		// try to determine file type using wcx plugins' CanYouHandleThisFile
 
+		// try to determine file type using wcx plugins' CanYouHandleThisFile
 		for (settings.which_wcx = settings.wcxmap.begin(); settings.which_wcx != settings.wcxmap.end(); ++settings.which_wcx) {
 			if (settings.getCanYouHandleThisFile(settings.which_wcx)) {
 				HMODULE hwcx = NULL;
@@ -927,628 +1093,658 @@ void SetFileListType(const wchar_t *fName, LIST_OPTION_ENUM list_this) {
 
 BOOL CALLBACK DialogFunc2(HWND hdwnd, UINT Msg, WPARAM wParam, LPARAM lParam);
 
-int __stdcall PackFiles(char *packedFile, char *subPath, char *srcPath, char *addList, int flags)
+int __stdcall PackFiles(char* packedFile, char* subPath, char* srcPath, char* addList, int flags)
 {
-	int i, j;
-	char str[MAX_FULL_PATH_LEN];
-	char fName[MAX_FULL_PATH_LEN];
-//	char fDestName[MAX_FULL_PATH_LEN];
-	int fType;
-	unsigned timeStamp;
+    int i, j;
+    char str[MAX_FULL_PATH_LEN];
+    char fName[MAX_FULL_PATH_LEN];
+    //	char fDestName[MAX_FULL_PATH_LEN];
+    int fType;
+    unsigned timeStamp;
 
-	strcpy(mainSrcPath, srcPath);
+    strcpy(mainSrcPath, srcPath);
 
-	// are we updateing?
-	fout = fopen(packedFile, "rt");
-	if (fout != NULL) {
-		FillSortedListFromFile(&sortedList, fout);
-		fclose(fout);
-/*
-		if (strcmp(mainSrcPath, srcPath) != 0) {
-			MessageBox(NULL, "You are adding files from different directory", "DiskDirExtended - Question", MB_ICONQUESTION | MB_OKCANCEL);
-			return E_EABORTED;
-		}
-*/
-	} else {
-		if (sortedList != NULL) delete sortedList;
-		sortedList = new DirTree();
-	}
+    // are we updateing?
+    fout = fopen(packedFile, "rt");
+    if (fout != NULL) {
+        FillSortedListFromFile(&sortedList, fout);
+        fclose(fout);
+        /*
+                if (strcmp(mainSrcPath, srcPath) != 0) {
+                    MessageBox(NULL, "You are adding files from different directory", "DiskDirExtended - Question", MB_ICONQUESTION | MB_OKCANCEL);
+                    return E_EABORTED;
+                }
+        */
+    }
+    else {
+        if (sortedList != NULL)
+            delete sortedList;
+        sortedList = new DirTree();
+    }
 
-	int oldListColumns = settings.getListColumns();
-	settings.readConfig();
-	if (settings.getListColumns() != oldListColumns) {
-		char res[8192];
-		char msg[8192];
-		LoadString(dllInstance, IDS_LIST_COLUMNS_QUERY, res, 8192);
-		sprintf_s(msg, res, settings.getListColumns(), oldListColumns, oldListColumns);
-		LoadString(dllInstance, IDS_LIST_COLUMNS_TITLE, res, 8192);
-		switch (MessageBox(NULL, msg, res, MB_ICONQUESTION | MB_YESNOCANCEL | MB_TASKMODAL)) {
-			case IDYES:
-				settings.setListColumns(oldListColumns);
-			break;
-			case IDNO:
-				// listColumns already are what user wants
-			break;
-			default:
-				return E_EABORTED;
-		}
-	}
+    int oldListColumns = settings.getListColumns();
+    settings.readConfig();
+    if (settings.getListColumns() != oldListColumns) {
+        char res[8192];
+        char msg[8192];
+        LoadString(dllInstance, IDS_LIST_COLUMNS_QUERY, res, 8192);
+        sprintf_s(msg, res, settings.getListColumns(), oldListColumns, oldListColumns);
+        LoadString(dllInstance, IDS_LIST_COLUMNS_TITLE, res, 8192);
+        switch (MessageBox(NULL, msg, res, MB_ICONQUESTION | MB_YESNOCANCEL | MB_TASKMODAL)) {
+            case IDYES:
+                settings.setListColumns(oldListColumns);
+                break;
+            case IDNO:
+                // listColumns already are what user wants
+                break;
+            default:
+                return E_EABORTED;
+        }
+    }
 
-	curPath[0] = '\0';
-	curDestPath[0] = '\0';
-	if(subPath != NULL)
-	{
-		strcpy(curDestPath, subPath);
-		if(curDestPath[strlen(curDestPath) - 1] != '\\') strcat(curDestPath, "\\");
-	}
+    curPath[0] = '\0';
+    curDestPath[0] = '\0';
+    if (subPath != NULL)
+    {
+        strcpy(curDestPath, subPath);
+        if (curDestPath[strlen(curDestPath) - 1] != '\\') strcat(curDestPath, "\\");
+    }
 
-	i = 0;
-	while(addList[i] != '\0')
-	{
-		strcpy(str, srcPath);
-		if(str[0] != '\0' && str[strlen(str) - 1] != '\\') strcat(str, "\\");
-		strcat(str, addList + i);
+    i = 0;
+    while (addList[i] != '\0')
+    {
+        strcpy(str, srcPath);
+        if (str[0] != '\0' && str[strlen(str) - 1] != '\\') strcat(str, "\\");
+        strcat(str, addList + i);
 
-		WIN32_FILE_ATTRIBUTE_DATA buf;
-		FILETIME t;
-		SYSTEMTIME ts;
+        WIN32_FILE_ATTRIBUTE_DATA buf;
+        FILETIME t;
+        SYSTEMTIME ts;
 
-		GetFileAttributesEx(str, GetFileExInfoStandard, (LPVOID)(&buf));
-		// sometimes we get directory without ending backslash
-		if (buf.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) if (str[strlen(str) - 1] != '\\') strcat(str, "\\");
-		
-		fType = DetermineFileType(str);
-		if(fType == FILE_TYPE_DIRECTORY)
-		{
-			FileTimeToLocalFileTime(&(buf.ftLastWriteTime), &t);
-			str[strlen(str) - 1] = '\\';
-			buf.nFileSizeLow = 0;
-		}
-		else FileTimeToLocalFileTime(&(buf.ftLastWriteTime), &t);
-		FileTimeToSystemTime(&t, &ts);
+        GetFileAttributesEx(str, GetFileExInfoStandard, (LPVOID)(&buf));
+        // sometimes we get directory without ending backslash
+        if (buf.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) if (str[strlen(str) - 1] != '\\') strcat(str, "\\");
 
-		timeStamp = ((ts.wYear - 1980) << 25) | (ts.wMonth << 21) | (ts.wDay << 16) |
-					(ts.wHour << 11) | (ts.wMinute << 5) | (ts.wSecond / 2);
+        fType = DetermineFileType(str);
+        if (fType == FILE_TYPE_DIRECTORY)
+        {
+            FileTimeToLocalFileTime(&(buf.ftLastWriteTime), &t);
+            str[strlen(str) - 1] = '\\';
+            buf.nFileSizeLow = 0;
+        }
+        else
+        {
+            FileTimeToLocalFileTime(&(buf.ftLastWriteTime), &t);
+        }
+        FileTimeToSystemTime(&t, &ts);
 
-		strcpy(fName, addList + i);
-		if (progressFunction(fName, 0) == 0) {
-			delete sortedList;
-			sortedList = NULL;
-			return E_EABORTED;
-		}
+        timeStamp = ((ts.wYear - 1980) << 25) | (ts.wMonth << 21) | (ts.wDay << 16) |
+            (ts.wHour << 11) | (ts.wMinute << 5) | (ts.wSecond / 2);
 
-		if (fType != FILE_TYPE_DIRECTORY) {
-			// if we do not want to list any archive OR
-			// if we do not want to list any file except directories
-			if (!settings.getListArchives() || settings.getListOnlyDirectories()) fType = FILE_TYPE_REGULAR;
-			else
-			switch(GetFileListType(fName))
-			{
-				case LIST_NO:
-					fType = FILE_TYPE_REGULAR;
-					break;
-				case LIST_ASK:
-					switch(DialogBoxParam(dllInstance, MAKEINTRESOURCE(IDD_LIST_FILE), NULL, (DLGPROC)DialogFunc2, (LPARAM)fName))
-					{
-					case 1: // No
-						fType = FILE_TYPE_REGULAR;
-						break;
-					case 2: // Yes for all
-						SetFileListType(fName, LIST_YES);
-						break;
-					case 3: // No for all
-						SetFileListType(fName, LIST_NO);
-						fType = FILE_TYPE_REGULAR;
-						break;
-					}
-					break;
-				case LIST_YES:
-					break;
-			}
-		} else {
-			if (fName[strlen(fName) - 1] != '\\') strcat(fName,"\\");
-		}
-		switch(fType)
-		{
-			case FILE_TYPE_BY_WCX:
-				strcat(fName, "\\");
-				sortedList->insert(curDestPath, fName, buf.nFileSizeHigh * 0x100000000ULL + buf.nFileSizeLow, timeStamp, FILE_TYPE_DIRECTORY);
-				strcpy(curPath, fName);
-				basePathCnt = strlen(curPath);
-				if ((j = ListByWCX(settings.which_wcx->second.first.c_str(), str)) < 0) {
-					delete sortedList;
-					sortedList = NULL;
-					return E_EABORTED;
-				} else if (j == 0 && !settings.getListEmptyFile()) {
-					sortedList->doNotListAsDirLastInserted();
-				}
-			break;
-			case FILE_TYPE_ZIP:
-			case FILE_TYPE_JAR:
-				strcat(fName, "\\");
-				sortedList->insert(curDestPath, fName, buf.nFileSizeHigh * 0x100000000ULL + buf.nFileSizeLow, timeStamp, FILE_TYPE_DIRECTORY);
-				strcpy(curPath, fName);
-				basePathCnt = strlen(curPath);
-				if ((j = ListZIP(str)) < 0) {
-					delete sortedList;
-					sortedList = NULL;
-					return E_EABORTED;
-				} else if (j == 0 && !settings.getListEmptyFile()) {
-					sortedList->doNotListAsDirLastInserted();
-				}
-			break;
-			case FILE_TYPE_RAR:
-				strcat(fName, "\\");
-				sortedList->insert(curDestPath, fName, buf.nFileSizeHigh * 0x100000000ULL + buf.nFileSizeLow, timeStamp, FILE_TYPE_DIRECTORY);
-				strcpy(curPath, fName);
-				basePathCnt = strlen(curPath);
-				if ((j = ListRAR(str)) < 0) {
-					delete sortedList;
-					sortedList = NULL;
-					return E_EABORTED;
-				} else if (j == 0 && !settings.getListEmptyFile()) {
-					sortedList->doNotListAsDirLastInserted();
-				}
-			break;
-			case FILE_TYPE_TAR:
-			case FILE_TYPE_TGZ:
-			case FILE_TYPE_TBZ:
-				strcat(fName, "\\");
-				sortedList->insert(curDestPath, fName, buf.nFileSizeHigh * 0x100000000ULL + buf.nFileSizeLow, timeStamp, FILE_TYPE_DIRECTORY);
-				strcpy(curPath, fName);
-				basePathCnt = strlen(curPath);
-				if ((j = ListTAR(str, fType)) < 0) {
-					delete sortedList;
-					sortedList = NULL;
-					return E_EABORTED;
-				} else if (j == 0 && !settings.getListEmptyFile()) {
-					sortedList->doNotListAsDirLastInserted();
-				}
-			break;
-			case FILE_TYPE_ARJ:
-				strcat(fName, "\\");
-				sortedList->insert(curDestPath, fName, buf.nFileSizeHigh * 0x100000000ULL + buf.nFileSizeLow, timeStamp, FILE_TYPE_DIRECTORY);
-				strcpy(curPath, fName);
-				basePathCnt = strlen(curPath);
-				if ((j = ListARJ(str)) < 0) {
-					delete sortedList;
-					sortedList = NULL;
-					return E_EABORTED;
-				} else if (j == 0 && !settings.getListEmptyFile()) {
-					sortedList->doNotListAsDirLastInserted();
-				}
-			break;
-			case FILE_TYPE_ACE:
-				strcat(fName, "\\");
-				sortedList->insert(curDestPath, fName, buf.nFileSizeHigh * 0x100000000ULL + buf.nFileSizeLow, timeStamp, FILE_TYPE_DIRECTORY);
-				strcpy(curPath, fName);
-				basePathCnt = strlen(curPath);
-				if ((j = ListACE(str)) < 0) {
-					delete sortedList;
-					sortedList = NULL;
-					return E_EABORTED;
-				} else if (j == 0 && !settings.getListEmptyFile()) {
-					sortedList->doNotListAsDirLastInserted();
-				}
-			break;
-			case FILE_TYPE_CAB:
-				strcat(fName, "\\");
-				sortedList->insert(curDestPath, fName, buf.nFileSizeHigh * 0x100000000ULL + buf.nFileSizeLow, timeStamp, FILE_TYPE_DIRECTORY);
-				strcpy(curPath, fName);
-				basePathCnt = strlen(curPath);
-				if ((j = ListCAB(str)) < 0) {
-					delete sortedList;
-					sortedList = NULL;
-					return E_EABORTED;
-				} else if (j == 0 && !settings.getListEmptyFile()) {
-					sortedList->doNotListAsDirLastInserted();
-				}
-			break;
-			case FILE_TYPE_ISO:
-				strcat(fName, "\\");
-				sortedList->insert(curDestPath, fName, buf.nFileSizeHigh * 0x100000000ULL + buf.nFileSizeLow, timeStamp, FILE_TYPE_DIRECTORY);
-				strcpy(curPath, fName);
-				basePathCnt = strlen(curPath);
-				if ((j = ListISO(str)) < 0) {
-					delete sortedList;
-					sortedList = NULL;
-					return E_EABORTED;
-				} else if (j == 0 && !settings.getListEmptyFile()) {
-					sortedList->doNotListAsDirLastInserted();
-				}
+        strcpy(fName, addList + i);
+        if (progressFunction(fName, 0) == 0) {
+            delete sortedList;
+            sortedList = NULL;
+            return E_EABORTED;
+        }
 
-			break;
-			case FILE_TYPE_REGULAR:
-				// do not list regular file
-				if (settings.getListOnlyDirectories()) break;
-			default:
-				sortedList->insert(
-					curDestPath,
-					fName,
-					buf.nFileSizeHigh * 0x100000000ULL + buf.nFileSizeLow,
-					timeStamp,
-					fType);
-				basePathCnt = 0;
-		}
-		if (progressFunction(fName, buf.nFileSizeLow) == 0) {
-			delete sortedList;
-			sortedList = NULL;
-			return E_EABORTED;
-		}
+        if (fType != FILE_TYPE_DIRECTORY) {
+            // if we do not want to list any archive OR
+            // if we do not want to list any file except directories
+            if (!settings.getListArchives() || settings.getListOnlyDirectories()) {
+                fType = FILE_TYPE_REGULAR;
+            }
+            else
+            {
+                switch (GetFileListType(fName))
+                {
+                    case LIST_NO:
+                        fType = FILE_TYPE_REGULAR;
+                        break;
+                    case LIST_ASK:
+                        switch (DialogBoxParam(dllInstance, MAKEINTRESOURCE(IDD_LIST_FILE), NULL, (DLGPROC)DialogFunc2, (LPARAM)fName))
+                        {
+                            case 1: // No
+                                fType = FILE_TYPE_REGULAR;
+                                break;
+                            case 2: // Yes for all
+                                SetFileListType(fName, LIST_YES);
+                                break;
+                            case 3: // No for all
+                                SetFileListType(fName, LIST_NO);
+                                fType = FILE_TYPE_REGULAR;
+                                break;
+                        }
+                        break;
+                    case LIST_YES:
+                        break;
+                }
+            }
+        }
+        else {
+            if (fName[strlen(fName) - 1] != '\\') strcat(fName, "\\");
+        }
+        switch (fType)
+        {
+            case FILE_TYPE_BY_WCX:
+                strcat(fName, "\\");
+                sortedList->insert(curDestPath, fName, buf.nFileSizeHigh * 0x100000000ULL + buf.nFileSizeLow, timeStamp, FILE_TYPE_DIRECTORY);
+                strcpy(curPath, fName);
+                basePathCnt = strlen(curPath);
+                if ((j = ListByWCX(settings.which_wcx->second.first.c_str(), str)) < 0) {
+                    delete sortedList;
+                    sortedList = NULL;
+                    return E_EABORTED;
+                }
+                else if (j == 0 && !settings.getListEmptyFile()) {
+                    sortedList->doNotListAsDirLastInserted();
+                }
+                break;
+            case FILE_TYPE_ZIP:
+            case FILE_TYPE_JAR:
+                strcat(fName, "\\");
+                sortedList->insert(curDestPath, fName, buf.nFileSizeHigh * 0x100000000ULL + buf.nFileSizeLow, timeStamp, FILE_TYPE_DIRECTORY);
+                strcpy(curPath, fName);
+                basePathCnt = strlen(curPath);
+                if ((j = ListZIP(str)) < 0) {
+                    delete sortedList;
+                    sortedList = NULL;
+                    return E_EABORTED;
+                }
+                else if (j == 0 && !settings.getListEmptyFile()) {
+                    sortedList->doNotListAsDirLastInserted();
+                }
+                break;
+            case FILE_TYPE_RAR:
+                strcat(fName, "\\");
+                sortedList->insert(curDestPath, fName, buf.nFileSizeHigh * 0x100000000ULL + buf.nFileSizeLow, timeStamp, FILE_TYPE_DIRECTORY);
+                strcpy(curPath, fName);
+                basePathCnt = strlen(curPath);
+                if ((j = ListRAR(str)) < 0) {
+                    delete sortedList;
+                    sortedList = NULL;
+                    return E_EABORTED;
+                }
+                else if (j == 0 && !settings.getListEmptyFile()) {
+                    sortedList->doNotListAsDirLastInserted();
+                }
+                break;
+            case FILE_TYPE_TAR:
+            case FILE_TYPE_TGZ:
+            case FILE_TYPE_TBZ:
+                strcat(fName, "\\");
+                sortedList->insert(curDestPath, fName, buf.nFileSizeHigh * 0x100000000ULL + buf.nFileSizeLow, timeStamp, FILE_TYPE_DIRECTORY);
+                strcpy(curPath, fName);
+                basePathCnt = strlen(curPath);
+                if ((j = ListTAR(str, fType)) < 0) {
+                    delete sortedList;
+                    sortedList = NULL;
+                    return E_EABORTED;
+                }
+                else if (j == 0 && !settings.getListEmptyFile()) {
+                    sortedList->doNotListAsDirLastInserted();
+                }
+                break;
+            case FILE_TYPE_ARJ:
+                strcat(fName, "\\");
+                sortedList->insert(curDestPath, fName, buf.nFileSizeHigh * 0x100000000ULL + buf.nFileSizeLow, timeStamp, FILE_TYPE_DIRECTORY);
+                strcpy(curPath, fName);
+                basePathCnt = strlen(curPath);
+                if ((j = ListARJ(str)) < 0) {
+                    delete sortedList;
+                    sortedList = NULL;
+                    return E_EABORTED;
+                }
+                else if (j == 0 && !settings.getListEmptyFile()) {
+                    sortedList->doNotListAsDirLastInserted();
+                }
+                break;
+            case FILE_TYPE_ACE:
+                strcat(fName, "\\");
+                sortedList->insert(curDestPath, fName, buf.nFileSizeHigh * 0x100000000ULL + buf.nFileSizeLow, timeStamp, FILE_TYPE_DIRECTORY);
+                strcpy(curPath, fName);
+                basePathCnt = strlen(curPath);
+                if ((j = ListACE(str)) < 0) {
+                    delete sortedList;
+                    sortedList = NULL;
+                    return E_EABORTED;
+                }
+                else if (j == 0 && !settings.getListEmptyFile()) {
+                    sortedList->doNotListAsDirLastInserted();
+                }
+                break;
+            case FILE_TYPE_CAB:
+                strcat(fName, "\\");
+                sortedList->insert(curDestPath, fName, buf.nFileSizeHigh * 0x100000000ULL + buf.nFileSizeLow, timeStamp, FILE_TYPE_DIRECTORY);
+                strcpy(curPath, fName);
+                basePathCnt = strlen(curPath);
+                if ((j = ListCAB(str)) < 0) {
+                    delete sortedList;
+                    sortedList = NULL;
+                    return E_EABORTED;
+                }
+                else if (j == 0 && !settings.getListEmptyFile()) {
+                    sortedList->doNotListAsDirLastInserted();
+                }
+                break;
+            case FILE_TYPE_ISO:
+                strcat(fName, "\\");
+                sortedList->insert(curDestPath, fName, buf.nFileSizeHigh * 0x100000000ULL + buf.nFileSizeLow, timeStamp, FILE_TYPE_DIRECTORY);
+                strcpy(curPath, fName);
+                basePathCnt = strlen(curPath);
+                if ((j = ListISO(str)) < 0) {
+                    delete sortedList;
+                    sortedList = NULL;
+                    return E_EABORTED;
+                }
+                else if (j == 0 && !settings.getListEmptyFile()) {
+                    sortedList->doNotListAsDirLastInserted();
+                }
 
-		i += strlen(addList + i) + 1;
-	}
+                break;
+            case FILE_TYPE_REGULAR:
+                // do not list regular file
+                if (settings.getListOnlyDirectories()) break;
+            default:
+                sortedList->insert(
+                    curDestPath,
+                    fName,
+                    buf.nFileSizeHigh * 0x100000000ULL + buf.nFileSizeLow,
+                    timeStamp,
+                    fType);
+                basePathCnt = 0;
+        }
+        if (progressFunction(fName, buf.nFileSizeLow) == 0) {
+            delete sortedList;
+            sortedList = NULL;
+            return E_EABORTED;
+        }
 
-	fout = fopen(packedFile, "wt");
-	if(fout == NULL) return E_EWRITE;
-	if (mainSrcPath[0] != '\0') fprintf(fout, "%s\n", mainSrcPath);
-	curPath[0] = '\0';
-	sortedList->writeOut(fout, curPath);
-	fclose(fout);
+        i += strlen(addList + i) + 1;
+    }
 
-	delete sortedList;
-	sortedList = NULL;
+    fout = fopen(packedFile, "wt");
+    if (fout == NULL) return E_EWRITE;
+    if (mainSrcPath[0] != '\0') fprintf(fout, "%s\n", mainSrcPath);
+    curPath[0] = '\0';
+    sortedList->writeOut(fout, curPath);
+    fclose(fout);
 
-	return 0;
+    delete sortedList;
+    sortedList = NULL;
+
+    return 0;
 }
 
-int __stdcall PackFilesW(wchar_t *packedFile, wchar_t *subPath, wchar_t *srcPath, wchar_t *addList, int flags)
+int __stdcall PackFilesW(wchar_t* packedFile, wchar_t* subPath, wchar_t* srcPath, wchar_t* addList, int flags)
 {
-	int i, j;
-	wchar_t str[MAX_FULL_PATH_LEN];
-	wchar_t fName[MAX_FULL_PATH_LEN];
-//	char fDestName[MAX_FULL_PATH_LEN];
-	int fType;
-	unsigned timeStamp;
+    int i, j;
+    wchar_t str[MAX_FULL_PATH_LEN];
+    wchar_t fName[MAX_FULL_PATH_LEN];
+    //	char fDestName[MAX_FULL_PATH_LEN];
+    int fType;
+    unsigned timeStamp;
 
-	char* lp_sz_utf8_srcPath=unicode_to_utf8(srcPath);
-	strcpy(mainSrcPath, lp_sz_utf8_srcPath);
-	free(lp_sz_utf8_srcPath);
+    char* lp_sz_utf8_srcPath = unicode_to_utf8(srcPath);
+    strcpy(mainSrcPath, lp_sz_utf8_srcPath);
+    free(lp_sz_utf8_srcPath);
 
-	// are we updateing?
-	fout = _wfopen(packedFile, L"rt");
-	if (fout != NULL) {
-		FillSortedListFromFile(&sortedList, fout);
-		fclose(fout);
-/*
-		if (strcmp(mainSrcPath, srcPath) != 0) {
-			MessageBox(NULL, "You are adding files from different directory", "DiskDirExtended - Question", MB_ICONQUESTION | MB_OKCANCEL);
-			return E_EABORTED;
-		}
-*/
-	} else {
-		if (sortedList != NULL)
-			delete sortedList;
-		sortedList = new DirTree();
-	}
+    // are we updateing?
+    fout = _wfopen(packedFile, L"rt");
+    if (fout != NULL) {
+        FillSortedListFromFile(&sortedList, fout);
+        fclose(fout);
+        /*
+                if (strcmp(mainSrcPath, srcPath) != 0) {
+                    MessageBox(NULL, "You are adding files from different directory", "DiskDirExtended - Question", MB_ICONQUESTION | MB_OKCANCEL);
+                    return E_EABORTED;
+                }
+        */
+    }
+    else {
+        if (sortedList != NULL)
+            delete sortedList;
+        sortedList = new DirTree();
+    }
 
-	int oldListColumns = settings.getListColumns();
-	settings.readConfig();
-	if (settings.getListColumns() != oldListColumns) {
-		char res[8192];
-		char msg[8192];
-		LoadString(dllInstance, IDS_LIST_COLUMNS_QUERY, res, 8192);
-		sprintf_s(msg, res, settings.getListColumns(), oldListColumns, oldListColumns);
-		LoadString(dllInstance, IDS_LIST_COLUMNS_TITLE, res, 8192);
-		switch (MessageBox(NULL, msg, res, MB_ICONQUESTION | MB_YESNOCANCEL | MB_TASKMODAL)) {
-			case IDYES:
-				settings.setListColumns(oldListColumns);
-			break;
-			case IDNO:
-				// listColumns already are what user wants
-			break;
-			default:
-				return E_EABORTED;
-		}
-	}
+    int oldListColumns = settings.getListColumns();
+    settings.readConfig();
+    if (settings.getListColumns() != oldListColumns) {
+        char res[8192];
+        char msg[8192];
+        LoadString(dllInstance, IDS_LIST_COLUMNS_QUERY, res, 8192);
+        sprintf_s(msg, res, settings.getListColumns(), oldListColumns, oldListColumns);
+        LoadString(dllInstance, IDS_LIST_COLUMNS_TITLE, res, 8192);
+        switch (MessageBox(NULL, msg, res, MB_ICONQUESTION | MB_YESNOCANCEL | MB_TASKMODAL)) {
+            case IDYES:
+                settings.setListColumns(oldListColumns);
+                break;
+            case IDNO:
+                // listColumns already are what user wants
+                break;
+            default:
+                return E_EABORTED;
+        }
+    }
 
-	curPath[0] = '\0';
-	curDestPath[0] = '\0';
-	if(subPath != NULL)
-	{
-		char* lp_sz_utf8_subPath=unicode_to_utf8(subPath);
-		strcpy(curDestPath, lp_sz_utf8_subPath);
-		free(lp_sz_utf8_subPath);
-		if(curDestPath[strlen(curDestPath) - 1] != '\\')
-			strcat(curDestPath, "\\");
-	}
+    curPath[0] = '\0';
+    curDestPath[0] = '\0';
+    if (subPath != NULL)
+    {
+        char* lp_sz_utf8_subPath = unicode_to_utf8(subPath);
+        strcpy(curDestPath, lp_sz_utf8_subPath);
+        free(lp_sz_utf8_subPath);
+        if (curDestPath[strlen(curDestPath) - 1] != '\\')
+            strcat(curDestPath, "\\");
+    }
 
-	i = 0;
-	while(addList[i] != '\0')
-	{
-		wcscpy(str, srcPath);
-		if(str[0] != '\0' && str[wcslen(str) - 1] != '\\')
-			wcscat(str, L"\\");
-		wcscat(str, addList + i);
+    i = 0;
+    while (addList[i] != '\0')
+    {
+        wcscpy(str, srcPath);
+        if (str[0] != '\0' && str[wcslen(str) - 1] != '\\')
+            wcscat(str, L"\\");
+        wcscat(str, addList + i);
 
-		WIN32_FILE_ATTRIBUTE_DATA buf;
-		FILETIME t;
-		SYSTEMTIME ts;
+        WIN32_FILE_ATTRIBUTE_DATA buf;
+        FILETIME t;
+        SYSTEMTIME ts;
 
-		GetFileAttributesExW(str, GetFileExInfoStandard, (LPVOID)(&buf));
-		// sometimes we get directory without ending backslash
-		if (buf.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY)
-		{
-			if (str[wcslen(str) - 1] != '\\')
-				wcscat(str, L"\\");
-		}
-		
-		fType = DetermineFileType(str);
-		if(fType == FILE_TYPE_DIRECTORY)
-		{
-			FileTimeToLocalFileTime(&(buf.ftLastWriteTime), &t);
-			str[wcslen(str) - 1] = '\\';
-			buf.nFileSizeLow = 0;
-		}
-		else FileTimeToLocalFileTime(&(buf.ftLastWriteTime), &t);
-		FileTimeToSystemTime(&t, &ts);
+        GetFileAttributesExW(str, GetFileExInfoStandard, (LPVOID)(&buf));
+        // sometimes we get directory without ending backslash
+        if (buf.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY)
+        {
+            if (str[wcslen(str) - 1] != '\\')
+                wcscat(str, L"\\");
+        }
 
-		timeStamp = ((ts.wYear - 1980) << 25) | (ts.wMonth << 21) | (ts.wDay << 16) |
-					(ts.wHour << 11) | (ts.wMinute << 5) | (ts.wSecond / 2);
+        fType = DetermineFileType(str);
+        if (fType == FILE_TYPE_DIRECTORY)
+        {
+            FileTimeToLocalFileTime(&(buf.ftLastWriteTime), &t);
+            str[wcslen(str) - 1] = '\\';
+            buf.nFileSizeLow = 0;
+        }
+        else FileTimeToLocalFileTime(&(buf.ftLastWriteTime), &t);
+        FileTimeToSystemTime(&t, &ts);
 
-		wcscpy(fName, addList + i);
-		if (progressFunctionw(fName, 0) == 0) {
-			delete sortedList;
-			sortedList = NULL;
-			return E_EABORTED;
-		}
+        timeStamp = ((ts.wYear - 1980) << 25) | (ts.wMonth << 21) | (ts.wDay << 16) |
+            (ts.wHour << 11) | (ts.wMinute << 5) | (ts.wSecond / 2);
 
-		if (fType != FILE_TYPE_DIRECTORY) {
-			// if we do not want to list any archive OR
-			// if we do not want to list any file except directories
-			if (!settings.getListArchives() || settings.getListOnlyDirectories()) fType = FILE_TYPE_REGULAR;
-			else
-			switch(GetFileListType(fName))
-			{
-				case LIST_NO:
-					fType = FILE_TYPE_REGULAR;
-					break;
-				case LIST_ASK:
-					switch(DialogBoxParam(dllInstance, MAKEINTRESOURCE(IDD_LIST_FILE), NULL, (DLGPROC)DialogFunc2, (LPARAM)fName))
-					{
-					case 1: // No
-						fType = FILE_TYPE_REGULAR;
-						break;
-					case 2: // Yes for all
-						SetFileListType(fName, LIST_YES);
-						break;
-					case 3: // No for all
-						SetFileListType(fName, LIST_NO);
-						fType = FILE_TYPE_REGULAR;
-						break;
-					}
-					break;
-				case LIST_YES:
-					break;
-			}
-		} else {
-			if (fName[wcslen(fName) - 1] != '\\')
-				wcscat(fName,L"\\");
-		}
-		switch(fType)
-		{
-			case FILE_TYPE_BY_WCX:
-				{
-					wcscat(fName, L"\\");
-					char* lp_sz_utf8_file_name=unicode_to_utf8(fName);
-					sortedList->insert(curDestPath, lp_sz_utf8_file_name, buf.nFileSizeHigh * 0x100000000ULL + buf.nFileSizeLow, timeStamp, FILE_TYPE_DIRECTORY);
-					strcpy(curPath, lp_sz_utf8_file_name);
-					free(lp_sz_utf8_file_name);
-					basePathCnt = strlen(curPath);
-					char* lp_sz_ansi_file_path=unicode_to_ansi(str);
-					if ((j = ListByWCX(settings.which_wcx->second.first.c_str(), lp_sz_ansi_file_path)) < 0)
-					{
-						delete sortedList;
-						sortedList = NULL;
-						return E_EABORTED;
-					} else if (j == 0 && !settings.getListEmptyFile()) {
-						sortedList->doNotListAsDirLastInserted();
-					}
-					free(lp_sz_ansi_file_path);
-				}
-			break;
-			case FILE_TYPE_ZIP:
-			case FILE_TYPE_JAR:
-				{
-					wcscat(fName, L"\\");
-					char* lp_sz_utf8_file_name=unicode_to_utf8(fName);
-					sortedList->insert(curDestPath, lp_sz_utf8_file_name, buf.nFileSizeHigh * 0x100000000ULL + buf.nFileSizeLow, timeStamp, FILE_TYPE_DIRECTORY);
-					strcpy(curPath, lp_sz_utf8_file_name);
-					free(lp_sz_utf8_file_name);
-					basePathCnt = strlen(curPath);
-					char* lp_sz_ansi_file_path=unicode_to_ansi(str);
-					if ((j = ListZIP(lp_sz_ansi_file_path)) < 0) {
-						delete sortedList;
-						sortedList = NULL;
-						return E_EABORTED;
-					} else if (j == 0 && !settings.getListEmptyFile()) {
-						sortedList->doNotListAsDirLastInserted();
-					}
-					free(lp_sz_ansi_file_path);
-				}
-			break;
-			case FILE_TYPE_RAR:
-				{
-					wcscat(fName, L"\\");
-					char* lp_sz_utf8_file_name=unicode_to_utf8(fName);
-					sortedList->insert(curDestPath, lp_sz_utf8_file_name, buf.nFileSizeHigh * 0x100000000ULL + buf.nFileSizeLow, timeStamp, FILE_TYPE_DIRECTORY);
-					strcpy(curPath, lp_sz_utf8_file_name);
-					free(lp_sz_utf8_file_name);
-					basePathCnt = strlen(curPath);
-					char* lp_sz_ansi_file_path=unicode_to_ansi(str);
-					if ((j = ListRAR(lp_sz_ansi_file_path)) < 0) {
-						delete sortedList;
-						sortedList = NULL;
-						return E_EABORTED;
-					} else if (j == 0 && !settings.getListEmptyFile()) {
-						sortedList->doNotListAsDirLastInserted();
-					}
-					free(lp_sz_ansi_file_path);
-				}
-			break;
-			case FILE_TYPE_TAR:
-			case FILE_TYPE_TGZ:
-			case FILE_TYPE_TBZ:
-				{
-					wcscat(fName, L"\\");
-					char* lp_sz_utf8_file_name=unicode_to_utf8(fName);
-					sortedList->insert(curDestPath, lp_sz_utf8_file_name, buf.nFileSizeHigh * 0x100000000ULL + buf.nFileSizeLow, timeStamp, FILE_TYPE_DIRECTORY);
-					strcpy(curPath, lp_sz_utf8_file_name);
-					free(lp_sz_utf8_file_name);
-					basePathCnt = strlen(curPath);
-					char* lp_sz_ansi_file_path=unicode_to_ansi(str);
-					if ((j = ListTAR(lp_sz_ansi_file_path, fType)) < 0) {
-						delete sortedList;
-						sortedList = NULL;
-						return E_EABORTED;
-					} else if (j == 0 && !settings.getListEmptyFile()) {
-						sortedList->doNotListAsDirLastInserted();
-					}
-					free(lp_sz_ansi_file_path);
-				}
-			break;
-			case FILE_TYPE_ARJ:
-				{
-					wcscat(fName, L"\\");
-					char* lp_sz_utf8_file_name=unicode_to_utf8(fName);
-					sortedList->insert(curDestPath, lp_sz_utf8_file_name, buf.nFileSizeHigh * 0x100000000ULL + buf.nFileSizeLow, timeStamp, FILE_TYPE_DIRECTORY);
-					strcpy(curPath, lp_sz_utf8_file_name);
-					free(lp_sz_utf8_file_name);
-					basePathCnt = strlen(curPath);
+        wcscpy(fName, addList + i);
+        if (progressFunctionw(fName, 0) == 0) {
+            delete sortedList;
+            sortedList = NULL;
+            return E_EABORTED;
+        }
 
-					char* lp_sz_ansi_file_path=unicode_to_ansi(str);
-					if ((j = ListARJ(lp_sz_ansi_file_path)) < 0) {
-						delete sortedList;
-						sortedList = NULL;
-						return E_EABORTED;
-					} else if (j == 0 && !settings.getListEmptyFile()) {
-						sortedList->doNotListAsDirLastInserted();
-					}
-					free(lp_sz_ansi_file_path);
-				}
-			break;
-			case FILE_TYPE_ACE:
-				{
-					wcscat(fName, L"\\");
-					char* lp_sz_utf8_file_name=unicode_to_utf8(fName);
-					sortedList->insert(curDestPath, lp_sz_utf8_file_name, buf.nFileSizeHigh * 0x100000000ULL + buf.nFileSizeLow, timeStamp, FILE_TYPE_DIRECTORY);
-					strcpy(curPath, lp_sz_utf8_file_name);
-					free(lp_sz_utf8_file_name);
-					basePathCnt = strlen(curPath);
+        if (fType != FILE_TYPE_DIRECTORY) {
+            // if we do not want to list any archive OR
+            // if we do not want to list any file except directories
+            if (!settings.getListArchives() || settings.getListOnlyDirectories()) fType = FILE_TYPE_REGULAR;
+            else
+                switch (GetFileListType(fName))
+                {
+                    case LIST_NO:
+                        fType = FILE_TYPE_REGULAR;
+                        break;
+                    case LIST_ASK:
+                        switch (DialogBoxParam(dllInstance, MAKEINTRESOURCE(IDD_LIST_FILE), NULL, (DLGPROC)DialogFunc2, (LPARAM)fName))
+                        {
+                            case 1: // No
+                                fType = FILE_TYPE_REGULAR;
+                                break;
+                            case 2: // Yes for all
+                                SetFileListType(fName, LIST_YES);
+                                break;
+                            case 3: // No for all
+                                SetFileListType(fName, LIST_NO);
+                                fType = FILE_TYPE_REGULAR;
+                                break;
+                        }
+                        break;
+                    case LIST_YES:
+                        break;
+                }
+        }
+        else {
+            if (fName[wcslen(fName) - 1] != '\\')
+                wcscat(fName, L"\\");
+        }
+        switch (fType)
+        {
+            case FILE_TYPE_BY_WCX:
+            {
+                wcscat(fName, L"\\");
+                char* lp_sz_utf8_file_name = unicode_to_utf8(fName);
+                sortedList->insert(curDestPath, lp_sz_utf8_file_name, buf.nFileSizeHigh * 0x100000000ULL + buf.nFileSizeLow, timeStamp, FILE_TYPE_DIRECTORY);
+                strcpy(curPath, lp_sz_utf8_file_name);
+                free(lp_sz_utf8_file_name);
+                basePathCnt = strlen(curPath);
+                char* lp_sz_ansi_file_path = unicode_to_ansi(str);
+                if ((j = ListByWCX(settings.which_wcx->second.first.c_str(), lp_sz_ansi_file_path)) < 0)
+                {
+                    delete sortedList;
+                    sortedList = NULL;
+                    return E_EABORTED;
+                }
+                else if (j == 0 && !settings.getListEmptyFile()) {
+                    sortedList->doNotListAsDirLastInserted();
+                }
+                free(lp_sz_ansi_file_path);
+            }
+            break;
+            case FILE_TYPE_ZIP:
+            case FILE_TYPE_JAR:
+            {
+                wcscat(fName, L"\\");
+                char* lp_sz_utf8_file_name = unicode_to_utf8(fName);
+                sortedList->insert(curDestPath, lp_sz_utf8_file_name, buf.nFileSizeHigh * 0x100000000ULL + buf.nFileSizeLow, timeStamp, FILE_TYPE_DIRECTORY);
+                strcpy(curPath, lp_sz_utf8_file_name);
+                free(lp_sz_utf8_file_name);
+                basePathCnt = strlen(curPath);
+                char* lp_sz_ansi_file_path = unicode_to_ansi(str);
+                if ((j = ListZIP(lp_sz_ansi_file_path)) < 0) {
+                    delete sortedList;
+                    sortedList = NULL;
+                    return E_EABORTED;
+                }
+                else if (j == 0 && !settings.getListEmptyFile()) {
+                    sortedList->doNotListAsDirLastInserted();
+                }
+                free(lp_sz_ansi_file_path);
+            }
+            break;
+            case FILE_TYPE_RAR:
+            {
+                wcscat(fName, L"\\");
+                char* lp_sz_utf8_file_name = unicode_to_utf8(fName);
+                sortedList->insert(curDestPath, lp_sz_utf8_file_name, buf.nFileSizeHigh * 0x100000000ULL + buf.nFileSizeLow, timeStamp, FILE_TYPE_DIRECTORY);
+                strcpy(curPath, lp_sz_utf8_file_name);
+                free(lp_sz_utf8_file_name);
+                basePathCnt = strlen(curPath);
+                char* lp_sz_ansi_file_path = unicode_to_ansi(str);
+                if ((j = ListRAR(lp_sz_ansi_file_path)) < 0) {
+                    delete sortedList;
+                    sortedList = NULL;
+                    return E_EABORTED;
+                }
+                else if (j == 0 && !settings.getListEmptyFile()) {
+                    sortedList->doNotListAsDirLastInserted();
+                }
+                free(lp_sz_ansi_file_path);
+            }
+            break;
+            case FILE_TYPE_TAR:
+            case FILE_TYPE_TGZ:
+            case FILE_TYPE_TBZ:
+            {
+                wcscat(fName, L"\\");
+                char* lp_sz_utf8_file_name = unicode_to_utf8(fName);
+                sortedList->insert(curDestPath, lp_sz_utf8_file_name, buf.nFileSizeHigh * 0x100000000ULL + buf.nFileSizeLow, timeStamp, FILE_TYPE_DIRECTORY);
+                strcpy(curPath, lp_sz_utf8_file_name);
+                free(lp_sz_utf8_file_name);
+                basePathCnt = strlen(curPath);
+                char* lp_sz_ansi_file_path = unicode_to_ansi(str);
+                if ((j = ListTAR(lp_sz_ansi_file_path, fType)) < 0) {
+                    delete sortedList;
+                    sortedList = NULL;
+                    return E_EABORTED;
+                }
+                else if (j == 0 && !settings.getListEmptyFile()) {
+                    sortedList->doNotListAsDirLastInserted();
+                }
+                free(lp_sz_ansi_file_path);
+            }
+            break;
+            case FILE_TYPE_ARJ:
+            {
+                wcscat(fName, L"\\");
+                char* lp_sz_utf8_file_name = unicode_to_utf8(fName);
+                sortedList->insert(curDestPath, lp_sz_utf8_file_name, buf.nFileSizeHigh * 0x100000000ULL + buf.nFileSizeLow, timeStamp, FILE_TYPE_DIRECTORY);
+                strcpy(curPath, lp_sz_utf8_file_name);
+                free(lp_sz_utf8_file_name);
+                basePathCnt = strlen(curPath);
 
-					char* lp_sz_ansi_file_path=unicode_to_ansi(str);
-					if ((j = ListACE(lp_sz_ansi_file_path)) < 0) {
-						delete sortedList;
-						sortedList = NULL;
-						return E_EABORTED;
-					} else if (j == 0 && !settings.getListEmptyFile()) {
-						sortedList->doNotListAsDirLastInserted();
-					}
-					free(lp_sz_ansi_file_path);
-				}
-			break;
-			case FILE_TYPE_CAB:
-				{
-					wcscat(fName, L"\\");
-					char* lp_sz_utf8_file_name=unicode_to_utf8(fName);
-					sortedList->insert(curDestPath, lp_sz_utf8_file_name, buf.nFileSizeHigh * 0x100000000ULL + buf.nFileSizeLow, timeStamp, FILE_TYPE_DIRECTORY);
-					strcpy(curPath, lp_sz_utf8_file_name);
-					free(lp_sz_utf8_file_name);
-					basePathCnt = strlen(curPath);
+                char* lp_sz_ansi_file_path = unicode_to_ansi(str);
+                if ((j = ListARJ(lp_sz_ansi_file_path)) < 0) {
+                    delete sortedList;
+                    sortedList = NULL;
+                    return E_EABORTED;
+                }
+                else if (j == 0 && !settings.getListEmptyFile()) {
+                    sortedList->doNotListAsDirLastInserted();
+                }
+                free(lp_sz_ansi_file_path);
+            }
+            break;
+            case FILE_TYPE_ACE:
+            {
+                wcscat(fName, L"\\");
+                char* lp_sz_utf8_file_name = unicode_to_utf8(fName);
+                sortedList->insert(curDestPath, lp_sz_utf8_file_name, buf.nFileSizeHigh * 0x100000000ULL + buf.nFileSizeLow, timeStamp, FILE_TYPE_DIRECTORY);
+                strcpy(curPath, lp_sz_utf8_file_name);
+                free(lp_sz_utf8_file_name);
+                basePathCnt = strlen(curPath);
 
-					char* lp_sz_ansi_file_path=unicode_to_ansi(str);
-					if ((j = ListCAB(lp_sz_ansi_file_path)) < 0) {
-						delete sortedList;
-						sortedList = NULL;
-						return E_EABORTED;
-					} else if (j == 0 && !settings.getListEmptyFile()) {
-						sortedList->doNotListAsDirLastInserted();
-					}
-					free(lp_sz_ansi_file_path);
-				}
-			break;
-			case FILE_TYPE_ISO:
-				{
-					wcscat(fName, L"\\");
-					char* lp_sz_utf8_file_name=unicode_to_utf8(fName);
-					sortedList->insert(curDestPath, lp_sz_utf8_file_name, buf.nFileSizeHigh * 0x100000000ULL + buf.nFileSizeLow, timeStamp, FILE_TYPE_DIRECTORY);
-					strcpy(curPath, lp_sz_utf8_file_name);
-					free(lp_sz_utf8_file_name);
-					basePathCnt = strlen(curPath);
+                char* lp_sz_ansi_file_path = unicode_to_ansi(str);
+                if ((j = ListACE(lp_sz_ansi_file_path)) < 0) {
+                    delete sortedList;
+                    sortedList = NULL;
+                    return E_EABORTED;
+                }
+                else if (j == 0 && !settings.getListEmptyFile()) {
+                    sortedList->doNotListAsDirLastInserted();
+                }
+                free(lp_sz_ansi_file_path);
+            }
+            break;
+            case FILE_TYPE_CAB:
+            {
+                wcscat(fName, L"\\");
+                char* lp_sz_utf8_file_name = unicode_to_utf8(fName);
+                sortedList->insert(curDestPath, lp_sz_utf8_file_name, buf.nFileSizeHigh * 0x100000000ULL + buf.nFileSizeLow, timeStamp, FILE_TYPE_DIRECTORY);
+                strcpy(curPath, lp_sz_utf8_file_name);
+                free(lp_sz_utf8_file_name);
+                basePathCnt = strlen(curPath);
 
-					char* lp_sz_ansi_file_path=unicode_to_ansi(str);
-					if ((j = ListISO(lp_sz_ansi_file_path)) < 0) {
-						delete sortedList;
-						sortedList = NULL;
-						return E_EABORTED;
-					} else if (j == 0 && !settings.getListEmptyFile()) {
-						sortedList->doNotListAsDirLastInserted();
-					}
-					free(lp_sz_ansi_file_path);
-				}
+                char* lp_sz_ansi_file_path = unicode_to_ansi(str);
+                if ((j = ListCAB(lp_sz_ansi_file_path)) < 0) {
+                    delete sortedList;
+                    sortedList = NULL;
+                    return E_EABORTED;
+                }
+                else if (j == 0 && !settings.getListEmptyFile()) {
+                    sortedList->doNotListAsDirLastInserted();
+                }
+                free(lp_sz_ansi_file_path);
+            }
+            break;
+            case FILE_TYPE_ISO:
+            {
+                wcscat(fName, L"\\");
+                char* lp_sz_utf8_file_name = unicode_to_utf8(fName);
+                sortedList->insert(curDestPath, lp_sz_utf8_file_name, buf.nFileSizeHigh * 0x100000000ULL + buf.nFileSizeLow, timeStamp, FILE_TYPE_DIRECTORY);
+                strcpy(curPath, lp_sz_utf8_file_name);
+                free(lp_sz_utf8_file_name);
+                basePathCnt = strlen(curPath);
 
-			break;
-			case FILE_TYPE_REGULAR:
-				// do not list regular file
-				if (settings.getListOnlyDirectories())
-					break;
-			default:
-				{
-					char* lp_sz_utf8_file_name=unicode_to_utf8(fName);
-					sortedList->insert(
-						curDestPath,
-						lp_sz_utf8_file_name,
-						buf.nFileSizeHigh * 0x100000000ULL + buf.nFileSizeLow,
-						timeStamp,
-						fType);
-					basePathCnt = 0;
-					free(lp_sz_utf8_file_name);
-				}
-		}
-		if (progressFunctionw(fName, buf.nFileSizeLow) == 0) {
-			delete sortedList;
-			sortedList = NULL;
-			return E_EABORTED;
-		}
+                char* lp_sz_ansi_file_path = unicode_to_ansi(str);
+                if ((j = ListISO(lp_sz_ansi_file_path)) < 0) {
+                    delete sortedList;
+                    sortedList = NULL;
+                    return E_EABORTED;
+                }
+                else if (j == 0 && !settings.getListEmptyFile()) {
+                    sortedList->doNotListAsDirLastInserted();
+                }
+                free(lp_sz_ansi_file_path);
+            }
 
-		i += wcslen(addList + i) + 1;
-	}
+            break;
+            case FILE_TYPE_REGULAR:
+                // do not list regular file
+                if (settings.getListOnlyDirectories())
+                    break;
+            default:
+            {
+                char* lp_sz_utf8_file_name = unicode_to_utf8(fName);
+                sortedList->insert(
+                    curDestPath,
+                    lp_sz_utf8_file_name,
+                    buf.nFileSizeHigh * 0x100000000ULL + buf.nFileSizeLow,
+                    timeStamp,
+                    fType);
+                basePathCnt = 0;
+                free(lp_sz_utf8_file_name);
+            }
+        }
+        if (progressFunctionw(fName, buf.nFileSizeLow) == 0) {
+            delete sortedList;
+            sortedList = NULL;
+            return E_EABORTED;
+        }
 
-	fout = _wfopen(packedFile, L"wt");
-	if(fout == NULL)
-		return E_EWRITE;
-	if (mainSrcPath[0] != '\0')
-		fprintf(fout, "%s\n", mainSrcPath);
-	curPath[0] = '\0';
-	sortedList->writeOut(fout, curPath);
-	fclose(fout);
+        i += wcslen(addList + i) + 1;
+    }
 
-	delete sortedList;
-	sortedList = NULL;
+    fout = _wfopen(packedFile, L"wt");
+    if (fout == NULL)
+        return E_EWRITE;
+    if (mainSrcPath[0] != '\0')
+        fprintf(fout, "%s\n", mainSrcPath);
+    curPath[0] = '\0';
+    sortedList->writeOut(fout, curPath);
+    fclose(fout);
 
-	return 0;
+    delete sortedList;
+    sortedList = NULL;
+
+    return 0;
 }
 
 BOOL APIENTRY DllMain(HINSTANCE instance, DWORD reason, LPVOID reserved)
 {
-	switch(reason)
-	{
-	case DLL_PROCESS_ATTACH:
- 		time_t t;
-		(void)time(&t);
-		struct tm *ts;
-		ts = localtime(&t);
-		sprintf(todayStr, "%d.%d.%d\t%d:%d.%d",
-			ts->tm_year + 1900, ts->tm_mon + 1, ts->tm_mday,
-			ts->tm_hour, ts->tm_min, ts->tm_sec);
+    switch (reason)
+    {
+        case DLL_PROCESS_ATTACH:
+        {
+            time_t t;
+            (void)time(&t);
+            struct tm* ts;
+            ts = localtime(&t);
+            sprintf(todayStr, "%d.%d.%d\t%d:%d.%d",
+                ts->tm_year + 1900, ts->tm_mon + 1, ts->tm_mday,
+                ts->tm_hour, ts->tm_min, ts->tm_sec);
 
-		settings.setIniLocation(instance);
+            settings.setIniLocation(instance);
 
-		settings.readConfig();
+            settings.readConfig();
 
-		dllInstance = instance;
-	}
-	return TRUE;
+            dllInstance = instance;
+        }
+    }
+    return TRUE;
 }
 
 //----------------------------------------------------------------------------
@@ -1569,45 +1765,49 @@ inline void UnixToWindowsDelimiter(char *str)
 // or -1 if aborted by user
 int ListZIP(const char* fileName)
 {
-	unzFile fzip;
-	fzip = unzOpen(fileName);
-	if(fzip == NULL) return 0;
+    unzFile fzip;
+    fzip = unzOpen(fileName);
+    if (fzip == NULL) 
+		return 0;
 
-	int num = 0;
-	unz_file_info info;
-	char fname[MAX_FULL_PATH_LEN];
-	char fullPath[MAX_FULL_PATH_LEN];
+    int num = 0;
+    unz_file_info info;
+    char fname[MAX_FULL_PATH_LEN];
+    char fullPath[MAX_FULL_PATH_LEN];
 
-	strncpy(fullPath, curPath, basePathCnt);
-	fullPath[basePathCnt] = '\0';
-	if(unzGoToFirstFile(fzip) != UNZ_OK) {unzClose(fzip); return 0;}
-//	FILE*f = fopen("d:\\aaa.txt", "wt");
-	do
-	{
-		if(unzGetCurrentFileInfo(fzip, &info, fname, MAX_FULL_PATH_LEN, NULL, 0, NULL, 0) == UNZ_OK)
-		{
-			UnixToWindowsDelimiter(fname);
-			OemToChar(fname, fname);
-			strcpy(fullPath + basePathCnt, fname);
-			// > 4GB files incompatible
+    strncpy(fullPath, curPath, basePathCnt);
+    fullPath[basePathCnt] = '\0';
+    if (unzGoToFirstFile(fzip) != UNZ_OK) {
+        unzClose(fzip);
+        return 0;
+    }
+    //	FILE*f = fopen("d:\\aaa.txt", "wt");
+    do
+    {
+        if (unzGetCurrentFileInfo(fzip, &info, fname, MAX_FULL_PATH_LEN, NULL, 0, NULL, 0) == UNZ_OK)
+        {
+            UnixToWindowsDelimiter(fname);
+            OemToChar(fname, fname);
+            strcpy(fullPath + basePathCnt, fname);
+            // > 4GB files incompatible
 //			fprintf(f, "\tt->insert(strdup(\"%s\"),0,0,0);\n", fullPath);
-			sortedList->insert(curDestPath, fullPath, info.uncompressed_size,
-				((info.tmu_date.tm_year - 1980) << 25) |
-				((info.tmu_date.tm_mon + 1) << 21) |
-				(info.tmu_date.tm_mday << 16) |
-				(info.tmu_date.tm_hour << 11) |
-				(info.tmu_date.tm_min << 5) | (info.tmu_date.tm_sec / 2),
-				fullPath[strlen(fullPath) - 1] == '\\');
-			if (progressFunction(NULL, 0) == 0) {
-				unzClose(fzip);
-				return -1;
-			}
-			num++;
-		}
-	}while(unzGoToNextFile(fzip) == UNZ_OK);
-	unzClose(fzip);
-//	fclose(f);
-	return num;
+            sortedList->insert(curDestPath, fullPath, info.uncompressed_size,
+                ((info.tmu_date.tm_year - 1980) << 25) |
+                ((info.tmu_date.tm_mon + 1) << 21) |
+                (info.tmu_date.tm_mday << 16) |
+                (info.tmu_date.tm_hour << 11) |
+                (info.tmu_date.tm_min << 5) | (info.tmu_date.tm_sec / 2),
+                fullPath[strlen(fullPath) - 1] == '\\');
+            if (progressFunction(NULL, 0) == 0) {
+                unzClose(fzip);
+                return -1;
+            }
+            num++;
+        }
+    } while (unzGoToNextFile(fzip) == UNZ_OK);
+    unzClose(fzip);
+    //	fclose(f);
+    return num;
 }
 
 //----------------------------------------------------------------------------
@@ -1670,7 +1870,8 @@ int ListACE(const char* fileName)
 	fullPath[basePathCnt] = '\0';
 
 	face = fopen(fileName, "rb");
-	if(face == NULL) return 0;
+	if(face == NULL)
+		return 0;
 
 	if(fread(&headCRC, 2, 1, face) != 1 ||
 		fread(&headSize, 2, 1, face) != 1 ||
@@ -1857,6 +2058,7 @@ int ListISO(const char* fileName)
 // or -1 if interrupted by user
 int ListByWCX(const char* wcx_path, const char* fileName)
 {
+    HANDLE fwcx = 0;
 //				FILE*f=fopen("d:\\aaa.txt", "wt");
 
 	// lets load library and determine its four mandatory functions
@@ -1893,8 +2095,9 @@ int ListByWCX(const char* wcx_path, const char* fileName)
 	tOpenArchiveData toa;
 	toa.ArcName = (char*)fileName;
 	toa.OpenMode = PK_OM_LIST;
-	HANDLE fwcx = pOpenArchive(&toa);
-	if (fwcx == 0) return 0;
+	fwcx = pOpenArchive(&toa);
+	if (fwcx == 0)
+        return 0;
 
 	tHeaderData t = {0};
 	tHeaderDataEx tex = {0};
@@ -1918,7 +2121,7 @@ int ListByWCX(const char* wcx_path, const char* fileName)
 					(unsigned)tex.UnpSize + _rotl64((unsigned)tex.UnpSizeHigh, 32),
 					tex.FileTime, (tex.FileAttr & 16) == 16);
 				if (progressFunction(NULL, 0) == 0) {
-					fCloseArchive(fwcx);
+					pCloseArchive(fwcx);
 					FreeLibrary(hwcx);
 					strcpy(mainSrcPath, mainSrcPathBackup); // mainSrcPath can be overwritten
 					settings.setListColumns(listColumnsBackup);
@@ -1946,7 +2149,7 @@ int ListByWCX(const char* wcx_path, const char* fileName)
 				// > 4GB files incompatible
 				sortedList->insert(curDestPath, fullPath, (unsigned)t.UnpSize, t.FileTime, (t.FileAttr & 16) == 16);
 				if (progressFunction(NULL, 0) == 0) {
-					fCloseArchive(fwcx);
+					pCloseArchive(fwcx);
 					FreeLibrary(hwcx);
 					return -1;
 				}
@@ -2086,182 +2289,197 @@ void __stdcall ConfigurePacker (HWND parent, HINSTANCE dllInstance)
 
 BOOL CALLBACK DialogFunc(HWND hdwnd, UINT Msg, WPARAM wParam, LPARAM lParam)
 {
-	HWND hList;
-	LVITEM lvi;
-	hList = GetDlgItem(hdwnd,IDC_LIST_ARCHIVES);
-	switch(Msg)
-	{
-		case WM_INITDIALOG:
-			settings.readConfig();
+    HWND hList;
+    LVITEM lvi;
+    hList = GetDlgItem(hdwnd, IDC_LIST_ARCHIVES);
+    switch (Msg)
+    {
+        case WM_INITDIALOG: {
 
-			HICON hiconItem;
-			HIMAGELIST hSmall;
-			hSmall = ImageList_Create(16, 16, ILC_MASK, 1, 1);
-			hiconItem = LoadIcon(dllInstance, MAKEINTRESOURCE(IDI_YES));
-			ImageList_AddIcon(hSmall, hiconItem);
-			DestroyIcon(hiconItem);
-			hiconItem = LoadIcon(dllInstance, MAKEINTRESOURCE(IDI_NO));
-			ImageList_AddIcon(hSmall, hiconItem);
-			DestroyIcon(hiconItem);
-			hiconItem = LoadIcon(dllInstance, MAKEINTRESOURCE(IDI_ASK));
-			ImageList_AddIcon(hSmall, hiconItem);
-			DestroyIcon(hiconItem);
+            settings.readConfig();
 
-			ListView_SetImageList(hList, hSmall, LVSIL_SMALL);
-			ListView_SetColumnWidth(hList, 0, 65);
+            HICON hiconItem;
+            HIMAGELIST hSmall;
+            hSmall = ImageList_Create(16, 16, ILC_MASK, 1, 1);
+            hiconItem = LoadIcon(dllInstance, MAKEINTRESOURCE(IDI_YES));
+            ImageList_AddIcon(hSmall, hiconItem);
+            DestroyIcon(hiconItem);
+            hiconItem = LoadIcon(dllInstance, MAKEINTRESOURCE(IDI_NO));
+            ImageList_AddIcon(hSmall, hiconItem);
+            DestroyIcon(hiconItem);
+            hiconItem = LoadIcon(dllInstance, MAKEINTRESOURCE(IDI_ASK));
+            ImageList_AddIcon(hSmall, hiconItem);
+            DestroyIcon(hiconItem);
 
-			lvi.mask = LVIF_TEXT | LVIF_IMAGE;
-			lvi.iSubItem = 0;
-			lvi.iItem = 0;
-			for (settings.fileTypeMapIt = settings.fileTypeMap.begin(); settings.fileTypeMapIt != settings.fileTypeMap.end(); ++settings.fileTypeMapIt) {
-				lvi.iImage = (int) settings.fileTypeMapIt->second.list_this;
-				lvi.pszText = (LPSTR) settings.fileTypeMapIt->first.c_str() + 1;
-				lvi.cchTextMax = settings.fileTypeMapIt->first.size() - 1;
-				ListView_InsertItem(hList, &lvi);
-			}
+            ListView_SetImageList(hList, hSmall, LVSIL_SMALL);
+            ListView_SetColumnWidth(hList, 0, 65);
 
-			for (int i = settings.getListColumns(); i >= 1; i--) {
-				CheckDlgButton(hdwnd, IDC_RADIO1 + i - 1, BST_CHECKED);
-			}
+            lvi.mask = LVIF_TEXT | LVIF_IMAGE;
+            lvi.iSubItem = 0;
+            lvi.iItem = 0;
+            for (settings.fileTypeMapIt = settings.fileTypeMap.begin(); settings.fileTypeMapIt != settings.fileTypeMap.end(); ++settings.fileTypeMapIt) {
+                lvi.iImage = (int)settings.fileTypeMapIt->second.list_this;
+                lvi.pszText = (LPSTR)settings.fileTypeMapIt->first.c_str() + 1;
+                lvi.cchTextMax = settings.fileTypeMapIt->first.size() - 1;
+                ListView_InsertItem(hList, &lvi);
+            }
 
-			if (settings.getListArchives()) {
-				CheckDlgButton(hdwnd, IDC_CHECK7, BST_CHECKED);
-			} else {
-				CheckDlgButton(hdwnd, IDC_CHECK7, BST_UNCHECKED);
-				EnableWindow(GetDlgItem(hdwnd,IDC_LIST_ARCHIVES),FALSE);
-			}
+            for (int i = settings.getListColumns(); i >= 1; i--) {
+                CheckDlgButton(hdwnd, IDC_RADIO1 + i - 1, BST_CHECKED);
+            }
 
-			if (settings.getZerosInMonths()) CheckDlgButton(hdwnd, IDC_CHECK1, BST_CHECKED);
-			if (settings.getZerosInDays()) CheckDlgButton(hdwnd, IDC_CHECK2, BST_CHECKED);
-			if (settings.getZerosInHours()) CheckDlgButton(hdwnd, IDC_CHECK3, BST_CHECKED);
-			if (settings.getZerosInMinutes()) CheckDlgButton(hdwnd, IDC_CHECK4, BST_CHECKED);
-			if (settings.getZerosInSeconds()) CheckDlgButton(hdwnd, IDC_CHECK5, BST_CHECKED);
+            if (settings.getListArchives()) {
+                CheckDlgButton(hdwnd, IDC_CHECK7, BST_CHECKED);
+            }
+            else {
+                CheckDlgButton(hdwnd, IDC_CHECK7, BST_UNCHECKED);
+                EnableWindow(GetDlgItem(hdwnd, IDC_LIST_ARCHIVES), FALSE);
+            }
+            if (settings.getExtractDummyFileOnSourceNotExist())
+                CheckDlgButton(hdwnd, IDC_CHECK8, BST_CHECKED);
+            else
+                CheckDlgButton(hdwnd, IDC_CHECK8, BST_UNCHECKED);
 
-			if (settings.getListOnlyDirectories()) CheckDlgButton(hdwnd, IDC_CHECK6, BST_CHECKED);
+            if (settings.getZerosInMonths()) CheckDlgButton(hdwnd, IDC_CHECK1, BST_CHECKED);
+            if (settings.getZerosInDays()) CheckDlgButton(hdwnd, IDC_CHECK2, BST_CHECKED);
+            if (settings.getZerosInHours()) CheckDlgButton(hdwnd, IDC_CHECK3, BST_CHECKED);
+            if (settings.getZerosInMinutes()) CheckDlgButton(hdwnd, IDC_CHECK4, BST_CHECKED);
+            if (settings.getZerosInSeconds()) CheckDlgButton(hdwnd, IDC_CHECK5, BST_CHECKED);
 
-/*
-			switch (listEmptyFile) {
-				case LIST_YES: SetDlgItemText(hdwnd, IDC_EMPTY, "yes"); CheckDlgButton(hdwnd, IDC_EMPTY, BST_CHECKED); break;
-				case LIST_NO: SetDlgItemText(hdwnd, IDC_EMPTY, "no"); CheckDlgButton(hdwnd, IDC_EMPTY, BST_UNCHECKED); break;
-				case LIST_ASK: SetDlgItemText(hdwnd, IDC_EMPTY, "ask"); CheckDlgButton(hdwnd, IDC_EMPTY, BST_INDETERMINATE); break;
-			}
-*/
-			return TRUE;
+            if (settings.getListOnlyDirectories()) CheckDlgButton(hdwnd, IDC_CHECK6, BST_CHECKED);
 
-		case WM_NOTIFY:
-			switch(LOWORD(wParam))
-			{
-				case IDC_LIST_ARCHIVES:
-					if(((LPNMHDR)lParam)->code == NM_RCLICK || ((LPNMHDR)lParam)->code == NM_RDBLCLK) {
-						lvi.iItem = ListView_GetNextItem(hList, -1, LVNI_SELECTED);
-						if (lvi.iItem != -1) {
-							lvi.mask = LVIF_IMAGE;
-							lvi.iSubItem = 0;
-							ListView_GetItem(hList, &lvi);
-							lvi.iImage = (lvi.iImage + 2) % 3;
-							ListView_SetItem(hList, &lvi);
-						}
-					}
-					return TRUE;
-				default:
-					return FALSE;
-			}
-			break;
+            /*
+                        switch (listEmptyFile) {
+                            case LIST_YES: SetDlgItemText(hdwnd, IDC_EMPTY, "yes"); CheckDlgButton(hdwnd, IDC_EMPTY, BST_CHECKED); break;
+                            case LIST_NO: SetDlgItemText(hdwnd, IDC_EMPTY, "no"); CheckDlgButton(hdwnd, IDC_EMPTY, BST_UNCHECKED); break;
+                            case LIST_ASK: SetDlgItemText(hdwnd, IDC_EMPTY, "ask"); CheckDlgButton(hdwnd, IDC_EMPTY, BST_INDETERMINATE); break;
+                        }
+            */
+            return TRUE;
+        }
 
-		case WM_COMMAND:
-			switch(LOWORD(wParam))
-			{
-				case IDCANCEL:
-					EndDialog(hdwnd, 0);
-					return TRUE;
-				case IDC_EMPTY:
-					switch (IsDlgButtonChecked(hdwnd, IDC_EMPTY)) {
-						case BST_CHECKED: SetDlgItemText(hdwnd, IDC_EMPTY, "yes"); break;
-						case BST_UNCHECKED: SetDlgItemText(hdwnd, IDC_EMPTY, "no"); break;
-						case BST_INDETERMINATE: SetDlgItemText(hdwnd, IDC_EMPTY, "ask"); break;
-					}
-					return TRUE;
-				case IDC_CHECK7:
-					EnableWindow(GetDlgItem(hdwnd,IDC_LIST_ARCHIVES), IsDlgButtonChecked(hdwnd, IDC_CHECK7));
-					return TRUE;
-				case IDC_RADIO1:
-				case IDC_RADIO2:
-				case IDC_RADIO3:
-				case IDC_RADIO4:
-				case IDC_RADIO5:
-				case IDC_RADIO6:
-				case IDC_RADIO7:
-				case IDC_RADIO8:
-					int i;
-					for (i = IDC_RADIO1; i <= LOWORD(wParam); i++) CheckDlgButton(hdwnd, i, BST_CHECKED);
-					for (; i <= IDC_RADIO8; i++) CheckDlgButton(hdwnd, i, BST_UNCHECKED);
-					return TRUE;
-				case IDOK:
-/*
-					switch (IsDlgButtonChecked(hdwnd, IDC_EMPTY)) {
-						case BST_UNCHECKED: listEmptyFile = LIST_NO; break;
-						case BST_INDETERMINATE: listEmptyFile = LIST_ASK; break;
-						case BST_CHECKED: listEmptyFile = LIST_YES; break;
-					}
-*/
-					lvi.iItem = ListView_GetNextItem(hList, -1, LVNI_ALL);
-					lvi.iSubItem = 0;
-					lvi.mask = LVIF_IMAGE | LVIF_TEXT;
-					char text[8192];
-					text[0] = '.';
-					lvi.pszText = text + 1;
-					lvi.cchTextMax = 8190;
-					while (lvi.iItem != -1) {
-						ListView_GetItem(hList, &lvi);
-						if (lvi.pszText != text + 1) strcpy(text + 1, lvi.pszText);
-						settings.fileTypeMapIt = settings.fileTypeMap.find(text);
-						if (settings.fileTypeMapIt != settings.fileTypeMap.end()) {
-							settings.fileTypeMapIt->second.list_this = (LIST_OPTION_ENUM) lvi.iImage;
-						}
+        case WM_NOTIFY: {
 
-						lvi.iItem = ListView_GetNextItem(hList, lvi.iItem, LVNI_ALL);
-					}
-					
-					for (i = IDC_RADIO8; i > IDC_RADIO1; i--) if (IsDlgButtonChecked(hdwnd, i) == BST_CHECKED) break;
-					settings.setListColumns(i - IDC_RADIO1 + 1);
+            switch (LOWORD(wParam))
+            {
+                case IDC_LIST_ARCHIVES:
+                    if (((LPNMHDR)lParam)->code == NM_RCLICK || ((LPNMHDR)lParam)->code == NM_RDBLCLK) {
+                        lvi.iItem = ListView_GetNextItem(hList, -1, LVNI_SELECTED);
+                        if (lvi.iItem != -1) {
+                            lvi.mask = LVIF_IMAGE;
+                            lvi.iSubItem = 0;
+                            ListView_GetItem(hList, &lvi);
+                            lvi.iImage = (lvi.iImage + 2) % 3;
+                            ListView_SetItem(hList, &lvi);
+                        }
+                    }
+                    return TRUE;
+                default:
+                    return FALSE;
+            }
+            break;
+        }
 
-					settings.setListArchives(IsDlgButtonChecked(hdwnd, IDC_CHECK7));
+        case WM_COMMAND: {
 
-					settings.setZerosInMonths(IsDlgButtonChecked(hdwnd, IDC_CHECK1) == BST_CHECKED);
-					settings.setZerosInDays(IsDlgButtonChecked(hdwnd, IDC_CHECK2) == BST_CHECKED);
-					settings.setZerosInHours(IsDlgButtonChecked(hdwnd, IDC_CHECK3) == BST_CHECKED);
-					settings.setZerosInMinutes(IsDlgButtonChecked(hdwnd, IDC_CHECK4) == BST_CHECKED);
-					settings.setZerosInSeconds(IsDlgButtonChecked(hdwnd, IDC_CHECK5) == BST_CHECKED);
+            switch (LOWORD(wParam))
+            {
+                case IDCANCEL:
+                    EndDialog(hdwnd, 0);
+                    return TRUE;
+                case IDC_EMPTY:
+                    switch (IsDlgButtonChecked(hdwnd, IDC_EMPTY)) {
+                        case BST_CHECKED: SetDlgItemText(hdwnd, IDC_EMPTY, "yes"); break;
+                        case BST_UNCHECKED: SetDlgItemText(hdwnd, IDC_EMPTY, "no"); break;
+                        case BST_INDETERMINATE: SetDlgItemText(hdwnd, IDC_EMPTY, "ask"); break;
+                    }
+                    return TRUE;
+                case IDC_CHECK7:
+                    EnableWindow(GetDlgItem(hdwnd, IDC_LIST_ARCHIVES), IsDlgButtonChecked(hdwnd, IDC_CHECK7));
+                    return TRUE;
+                case IDC_RADIO1:
+                case IDC_RADIO2:
+                case IDC_RADIO3:
+                case IDC_RADIO4:
+                case IDC_RADIO5:
+                case IDC_RADIO6:
+                case IDC_RADIO7:
+                case IDC_RADIO8:
+                    int i;
+                    for (i = IDC_RADIO1; i <= LOWORD(wParam); i++) CheckDlgButton(hdwnd, i, BST_CHECKED);
+                    for (; i <= IDC_RADIO8; i++) CheckDlgButton(hdwnd, i, BST_UNCHECKED);
+                    return TRUE;
+                case IDOK:
+                    /*
+                                        switch (IsDlgButtonChecked(hdwnd, IDC_EMPTY)) {
+                                            case BST_UNCHECKED: listEmptyFile = LIST_NO; break;
+                                            case BST_INDETERMINATE: listEmptyFile = LIST_ASK; break;
+                                            case BST_CHECKED: listEmptyFile = LIST_YES; break;
+                                        }
+                    */
+                    lvi.iItem = ListView_GetNextItem(hList, -1, LVNI_ALL);
+                    lvi.iSubItem = 0;
+                    lvi.mask = LVIF_IMAGE | LVIF_TEXT;
+                    char text[8192];
+                    text[0] = '.';
+                    lvi.pszText = text + 1;
+                    lvi.cchTextMax = 8190;
+                    while (lvi.iItem != -1) {
+                        ListView_GetItem(hList, &lvi);
+                        if (lvi.pszText != text + 1) strcpy(text + 1, lvi.pszText);
+                        settings.fileTypeMapIt = settings.fileTypeMap.find(text);
+                        if (settings.fileTypeMapIt != settings.fileTypeMap.end()) {
+                            settings.fileTypeMapIt->second.list_this = (LIST_OPTION_ENUM)lvi.iImage;
+                        }
 
-					settings.setListOnlyDirectories(IsDlgButtonChecked(hdwnd, IDC_CHECK6) == BST_CHECKED);
-					if(!settings.saveConfig()) {
-						char res[8192];
-						LoadString(dllInstance, IDS_ERROR_CREATE_INI, (LPSTR) res, 8192);
-						MessageBox(hdwnd, res, NULL, MB_OK | MB_ICONERROR);
-						return FALSE;
-					}
-					EndDialog(hdwnd, 0);
-					return TRUE;
+                        lvi.iItem = ListView_GetNextItem(hList, lvi.iItem, LVNI_ALL);
+                    }
 
-				case IDC_INFO:
-					char msg[8192];
-					char res[8192];
-					LoadString(dllInstance, IDS_ADDITIONAL_INFO, (LPSTR) res, 8192);
-					sprintf_s(msg, 8192, res, settings.getIniFileName());
-					LoadString(dllInstance, IDS_ADDITIONAL_INFO_TITLE, (LPSTR) res, 8192);
-					MessageBox(hdwnd, msg, res, MB_OK);
-					return TRUE;
+                    for (i = IDC_RADIO8; i > IDC_RADIO1; i--) if (IsDlgButtonChecked(hdwnd, i) == BST_CHECKED) break;
+                    settings.setListColumns(i - IDC_RADIO1 + 1);
 
-				default:
-					return FALSE;
-			}
-			break;
+                    settings.setListArchives(IsDlgButtonChecked(hdwnd, IDC_CHECK7));
 
-		case WM_DESTROY:
-			EndDialog(hdwnd, 0);
-			return TRUE;
-	}
-  return FALSE;
+                    settings.setZerosInMonths(IsDlgButtonChecked(hdwnd, IDC_CHECK1) == BST_CHECKED);
+                    settings.setZerosInDays(IsDlgButtonChecked(hdwnd, IDC_CHECK2) == BST_CHECKED);
+                    settings.setZerosInHours(IsDlgButtonChecked(hdwnd, IDC_CHECK3) == BST_CHECKED);
+                    settings.setZerosInMinutes(IsDlgButtonChecked(hdwnd, IDC_CHECK4) == BST_CHECKED);
+                    settings.setZerosInSeconds(IsDlgButtonChecked(hdwnd, IDC_CHECK5) == BST_CHECKED);
+
+                    settings.setListOnlyDirectories(IsDlgButtonChecked(hdwnd, IDC_CHECK6) == BST_CHECKED);
+                    settings.SetExtractDummyFileOnSourceNotExist(IsDlgButtonChecked(hdwnd, IDC_CHECK8) == BST_CHECKED);
+
+                    if (!settings.saveConfig()) {
+                        char res[8192];
+                        LoadString(dllInstance, IDS_ERROR_CREATE_INI, (LPSTR)res, 8192);
+                        MessageBox(hdwnd, res, NULL, MB_OK | MB_ICONERROR);
+                        return FALSE;
+                    }
+                    EndDialog(hdwnd, 0);
+                    return TRUE;
+
+                case IDC_INFO:
+                    char msg[8192];
+                    char res[8192];
+                    LoadString(dllInstance, IDS_ADDITIONAL_INFO, (LPSTR)res, 8192);
+                    sprintf_s(msg, 8192, res, settings.getIniFileName());
+                    LoadString(dllInstance, IDS_ADDITIONAL_INFO_TITLE, (LPSTR)res, 8192);
+                    MessageBox(hdwnd, msg, res, MB_OK);
+                    return TRUE;
+
+                default:
+                    return FALSE;
+            }
+            break;
+        }
+
+        case WM_DESTROY: {
+
+            EndDialog(hdwnd, 0);
+            return TRUE;
+        }
+    }
+    return FALSE;
 }
 
 //----------------------------------------------------------------------------
@@ -2272,40 +2490,40 @@ BOOL CALLBACK DialogFunc(HWND hdwnd, UINT Msg, WPARAM wParam, LPARAM lParam)
 
 BOOL CALLBACK DialogFunc2(HWND hdwnd, UINT Msg, WPARAM wParam, LPARAM lParam)
 {
-	switch(Msg)
-	{
-	case WM_INITDIALOG:
-		SetDlgItemText(hdwnd, IDC_FILE_NAME, (char*)lParam);
-		return TRUE;
+    switch (Msg)
+    {
+        case WM_INITDIALOG:
+            SetDlgItemText(hdwnd, IDC_FILE_NAME, (char*)lParam);
+            return TRUE;
 
-    case WM_COMMAND:
-		switch(LOWORD(wParam))
-		{
-			case IDOK:
-				EndDialog(hdwnd, 0);
-				return TRUE;
+        case WM_COMMAND:
+            switch (LOWORD(wParam))
+            {
+                case IDOK:
+                    EndDialog(hdwnd, 0);
+                    return TRUE;
 
-			case IDCANCEL:
-				EndDialog(hdwnd, 1);
-				return TRUE;
+                case IDCANCEL:
+                    EndDialog(hdwnd, 1);
+                    return TRUE;
 
-			case IDC_YES_FORALL:
-				EndDialog(hdwnd, 2);
-				return TRUE;
+                case IDC_YES_FORALL:
+                    EndDialog(hdwnd, 2);
+                    return TRUE;
 
-			case IDC_NO_FORALL:
-				EndDialog(hdwnd, 3);
-				return TRUE;
+                case IDC_NO_FORALL:
+                    EndDialog(hdwnd, 3);
+                    return TRUE;
 
-			default:
-			  return FALSE;
-		}
+                default:
+                    return FALSE;
+            }
 
-    case WM_DESTROY:
-		EndDialog(hdwnd, 1);
-		return TRUE;
-  }
-  return FALSE;
+        case WM_DESTROY:
+            EndDialog(hdwnd, 1);
+            return TRUE;
+    }
+    return FALSE;
 }
 
 //----------------------------------------------------------------------------
@@ -2457,7 +2675,7 @@ void assign_string (char **string, const char *value)
 {
   if (*string)
     free (*string);
-  *string = value ? strdup (value) : NULL;
+  *string = value ? _strdup (value) : NULL;
 }
 
 /*-----------------------------------------------------------------------.

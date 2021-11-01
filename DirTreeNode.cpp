@@ -5,7 +5,7 @@
 DirTreeNode* DirTreeNode::lastInserted = NULL;
 
 DirTreeNode::DirTreeNode(const char* fName, const unsigned long long fSize, const unsigned fTime, const int fType) {
-	this->name = strdup(fName);
+	this->name = _strdup(fName);
 	this->type = fType;
 	this->size = fSize;
 	this->time = fTime;
@@ -161,7 +161,7 @@ void DirTreeNode::writeOut(FILE* fout, char* curPath) {
 	}
 
 	if (firstChild != NULL) {
-		int lenOrig = strlen(curPath);
+		size_t lenOrig = strlen(curPath);
 		strcat(curPath, this->name);
 		// first non directories
 		for (DirTreeNode *p = firstChild; p != NULL; p = p->getNext()) {

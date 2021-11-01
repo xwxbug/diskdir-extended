@@ -111,7 +111,8 @@ void Settings::readConfig() {
 		setZerosInMinutes(strcmp(str, "yes") == 0);
 		str = (char*) my_ini.ReadString("ListingOptions", "ZerosInSeconds", "no");
 		setZerosInSeconds(strcmp(str, "yes") == 0);
-
+		str = (char*) my_ini.ReadString("ListingOptions", "ExtractDummyFileOnSourceNotExist", "no");
+		SetExtractDummyFileOnSourceNotExist(strcmp(str, "yes") == 0);
 		cur = my_ini.FindSection("EquivalentExtensions");
 		while (cur != NULL) {
 			cur = cur->pNext;
@@ -257,6 +258,7 @@ bool Settings::saveConfig() {
 	fprintf(fout, "ZerosInHours=%s\n", zerosInHours ? "yes" : "no");
 	fprintf(fout, "ZerosInMinutes=%s\n", zerosInMinutes ? "yes" : "no");
 	fprintf(fout, "ZerosInSeconds=%s\n", zerosInSeconds ? "yes" : "no");
+	fprintf(fout, "ExtractDummyFileOnSourceNotExist=%s\n", extractDummyFileOnSourceNotExist ? "yes" : "no");
 	fprintf(fout, "\n");
 	fprintf(fout, "[EquivalentExtensions]\n");
 	fprintf(fout, ";Which extensions are equivalent to the one on the left side of '='\n");

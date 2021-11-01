@@ -31,7 +31,7 @@ class Settings {
 	bool zerosInHours;
 	bool zerosInMinutes;
 	bool zerosInSeconds;
-
+	bool extractDummyFileOnSourceNotExist;
 	bool DetermineCanHandleThisFileCapability(const char*);
 
 public:
@@ -47,25 +47,26 @@ public:
 		setDefaults();
 	}
 
-	void setDefaults() {
-		wcxmap.clear();
-		fileTypeMap.clear();
-		equivalent_ext.clear();
+    void setDefaults() {
+        wcxmap.clear();
+        fileTypeMap.clear();
+        equivalent_ext.clear();
 
-		tryCanYouHandleThisFile = false;
-		listArchives = true;
-		listEmptyFile = false;
-		listOnlyDirectories = false;
+        tryCanYouHandleThisFile = false;
+        listArchives = true;
+        listEmptyFile = false;
+        listOnlyDirectories = false;
 
-		listColumns = 8;
-		zerosInMonths = false;
-		zerosInDays = false;
-		zerosInHours = false;
-		zerosInMinutes = false;
-		zerosInSeconds = false;
-		lineFormat.empty();
-		getLineFormat();
-	}
+        listColumns = 8;
+        zerosInMonths = false;
+        zerosInDays = false;
+        zerosInHours = false;
+        zerosInMinutes = false;
+        zerosInSeconds = false;
+        extractDummyFileOnSourceNotExist = false;
+        lineFormat.empty();
+        getLineFormat();
+    }
 
 	void setIniLocation(HINSTANCE);
 
@@ -82,7 +83,7 @@ public:
 	const bool getZerosInHours() {return zerosInHours;}
 	const bool getZerosInMinutes() {return zerosInMinutes;}
 	const bool getZerosInSeconds() {return zerosInSeconds;}
-
+	const bool getExtractDummyFileOnSourceNotExist() { return extractDummyFileOnSourceNotExist; }
 	const int getListColumns() {return listColumns;}
 
 	const char* getLineFormat();
@@ -101,6 +102,7 @@ public:
 	void setZerosInHours(bool val) {zerosInHours = val; lineFormat.clear();}
 	void setZerosInMinutes(bool val) {zerosInMinutes = val; lineFormat.clear();}
 	void setZerosInSeconds(bool val) {zerosInSeconds = val; lineFormat.clear();}
+	void SetExtractDummyFileOnSourceNotExist(bool val) { extractDummyFileOnSourceNotExist = val; }
 };
 
 extern Settings settings;
