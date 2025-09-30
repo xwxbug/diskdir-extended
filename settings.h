@@ -64,7 +64,7 @@ public:
         zerosInMinutes = false;
         zerosInSeconds = false;
         extractDummyFileOnSourceNotExist = false;
-        lineFormat.empty();
+		lineFormat.clear();
         getLineFormat();
     }
 

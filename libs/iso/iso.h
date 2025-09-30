@@ -1,4 +1,4 @@
-
+Ôªø
 typedef struct VolumeDateTime
 {
     unsigned char Year;     // Number of years since 1900
@@ -180,13 +180,13 @@ const char XBOXSignature[] = {'M', 'I', 'C', 'R', 'O', 'S', 'O', 'F', 'T', '*',
 
 typedef struct XBOXPrimaryVolumeDescriptor
 {
-    unsigned char StandardIdentifier[0x14];     // ìMICROSOFT*XBOX*MEDIAî
+    unsigned char StandardIdentifier[0x14];     // ‚ÄúMICROSOFT*XBOX*MEDIA‚Äù
     unsigned int  LocationOfExtent;             // Sector that root directory table resides in
     unsigned int  DataLength;                   // Size of root directory table in bytes
     FILETIME      FileTime;                     // FILETIME structure representing image
                                                 // creation time (as in FAT-style date/ FAT-style time).
     unsigned char Unused[0x7c8];                // unused
-    unsigned char StandardIdentifier2[0x14];    // ìMICROSOFT*XBOX*MEDIAî
+    unsigned char StandardIdentifier2[0x14];    // ‚ÄúMICROSOFT*XBOX*MEDIA‚Äù
 } XBOXVolumeDescriptor;
 
 // boot image structures
@@ -197,7 +197,7 @@ typedef struct BootRecordVolumeDescriptor
     unsigned char BootRecordIndicator;          // Boot Record Indicator, must be 0
     unsigned char StandardIdentifier[5];        // ISO-9660 Identifier, must be "CD001"
     unsigned char VersionOfDescriptor;          // Version of this descriptor, must be 1
-    unsigned char BootSystemIdentifier[32];     // Boot System Identifier, must be "EL TORITO SPECIFICATION" padded with 0ís.
+    unsigned char BootSystemIdentifier[32];     // Boot System Identifier, must be "EL TORITO SPECIFICATION" padded with 0‚Äôs.
     unsigned char Unused[32];                   // Unused, must be 0
     unsigned int  BootCatalogPointer;           // Absolute pointer to first sector of Boot Catalog.
     unsigned char Unused2[1973];                // Unused, must be 0.
@@ -239,7 +239,7 @@ typedef struct InitialEntry
     unsigned char Reserved;                     // Unused, must be 0
     unsigned short SectorCount;                 // Sector Count. This is the number of virtual/emulated sectors the system
                                                 //   will store at Load Segment during the initial boot procedure.
-    unsigned int  LoadRBA;                      // Load RBA. This is the start address of the virtual disk. CDís use
+    unsigned int  LoadRBA;                      // Load RBA. This is the start address of the virtual disk. CD‚Äôs use
                                                 //   Relative/Logical block addressing.
     unsigned char Reserved2[20];                // Unused, must be 0
 } InitialEntry;
@@ -286,7 +286,7 @@ typedef struct SectionEntry
     unsigned char Reserved;                     // Unused, must be 0
     unsigned short SectorCount;                 // Sector Count. This is the number of virtual/emulated sectors the system will
                                                 //   store at Load Segment during the initial boot procedure.
-    unsigned int  LoadRBA;                      // Load RBA. This is the start address of the virtual disk. CDís use
+    unsigned int  LoadRBA;                      // Load RBA. This is the start address of the virtual disk. CD‚Äôs use
                                                 //   Relative/Logical block addressing.
     unsigned char SelectionCriteriaType;        // Selection criteria type. This defines a vendor unique format for bytes 0D-1F.
                                                 //   The following formats have currently been assigned:
@@ -366,7 +366,7 @@ typedef struct tag
 typedef struct charspec
 {
     Uint8   CharacterSetType;
-    byte    SharacterSetInfo[63]; // should be ìOSTA Compressed Unicodeî
+    byte    SharacterSetInfo[63]; // should be ‚ÄúOSTA Compressed Unicode‚Äù
 } charspec;
 
 typedef struct timestamp { /* ECMA 167 1/7.3 */

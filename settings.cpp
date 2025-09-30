@@ -263,7 +263,7 @@ bool Settings::saveConfig() {
 	fprintf(fout, "[EquivalentExtensions]\n");
 	fprintf(fout, ";Which extensions are equivalent to the one on the left side of '='\n");
 	fprintf(fout, ";for example: zip=war,ear,ip\n");
-	for (int i = 0; i < equivalent_ext.size(); i++) {
+	for (size_t i = 0; i < equivalent_ext.size(); i++) {
 		fprintf(fout, "%s\n", equivalent_ext[i].c_str());
 	}
 
